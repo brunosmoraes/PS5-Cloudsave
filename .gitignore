@@ -1,0 +1,27 @@
+# Compilação e dependências
+/assets.h
+/native/CloudSave.elf
+/native/.cache/
+/qa/.deps/
+/qa/screenshots/
+/release/
+__pycache__/
+*.pyc
+*.log
+*.o
+*.exe
+
+# Estado privado, ZIPs e arquivos temporários
+.env
+.env.*
+state.json*
+config.json
+*.zip
+*.part
+*.bin
+*.pem
+*.key
+*.pfx
+*.p12
+.DS_Store
+Thumbs.db

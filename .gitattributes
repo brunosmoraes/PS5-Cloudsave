@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.elf binary
+*.zip binary
+vendor/* -text
+web/qr.js -text
