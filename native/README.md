@@ -7,9 +7,13 @@ python -m pip install certifi==2026.7.22
 python native/build.py
 ```
 
-O script baixa SDK ps5-payload-dev v0.50, mbedTLS 3.6.8 e, no Windows x64, LLVM-MinGW 20250910. Ele verifica os arquivos por SHA-256 e usa apenas a pasta native/.cache para as dependências. O Windows precisa de cerca de 1 GB para os arquivos temporários. Em Linux, instale clang e ld.lld com suporte ao alvo x86_64-sie-ps5. O build foi conferido no Windows com Clang 21.1.1. O resultado fica em native/CloudSave.elf. Não há envio automático para o console.
+O script baixa o [SDK ps5-payload-dev na revisão dfcd88c](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0), mbedTLS 3.6.8 e, no Windows x64, LLVM-MinGW 20250910. Ele verifica os arquivos por SHA-256 e usa apenas a pasta native/.cache para as dependências. O Windows precisa de cerca de 1 GB para os arquivos temporários. Em Linux, instale clang e ld.lld com suporte ao alvo x86_64-sie-ps5. O build foi conferido no Windows com Clang 21.1.1. Os arquivos gerados são `native/CloudSave.elf` e `native/CloudSaveCheck.elf`. Não há envio automático para o console.
+
+O SDK vem da [compilação do projeto no GitHub Actions](https://github.com/ps5-payload-dev/sdk/actions/runs/51266289783), via nightly.link. O script verifica os dois ZIPs por SHA-256. O artefato pode expirar. Para recompilar depois disso, preserve o ZIP original em `native/.cache/sdk-dfcd88c.zip`. O cache da versão 0.50 não tem o suporte à versão 14.42 e fica separado.
 
 ## Funcionamento
+
+O programa de diagnóstico `CloudSaveCheck.elf` apenas solicita a notificação `CloudSave Check 3 OK` e encerra. O servidor é iniciado pelo `CloudSave.elf`. A primeira notificação do servidor é solicitada antes de criar a pasta dos logs.
 
 - O servidor abre a porta 7079 em todas as interfaces IPv4 e confere os endereços locais e remotos de cada conexão. A cada inicialização, ele gera um código aleatório de 12 caracteres usando blocos verificados do gerador do sistema. A rota /health não exibe dados de usuário e não precisa de pareamento.
 - Com o serviço pronto, uma notificação exibe o endereço pessoal. Na primeira configuração, se o serviço de sistema confirmar que não há jogo ativo e /data/CloudSave/state.json ainda não existir, o app solicita a abertura da tela /tv com o código no fragmento da URL. O navegador e as notificações dependem do firmware e do processo que executa o ELF.
@@ -26,7 +30,7 @@ O programa solicita o ID do aplicativo ao serviço de sistema do console. Com um
 
 ## Componentes
 
-- [SDK de homebrew PS5 v0.50](https://github.com/ps5-payload-dev/sdk/tree/v0.50)
+- [SDK de homebrew PS5 dfcd88c](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0)
 - [LLVM-MinGW 20250910](https://github.com/mstorsjo/llvm-mingw/releases/tag/20250910)
 - [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8), licença em mbedTLS-LICENSE.txt
 - [certifi](https://github.com/certifi/python-certifi), raízes da [Mozilla](https://www.mozilla.org/en-US/MPL/2.0/)

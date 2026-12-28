@@ -23,7 +23,7 @@ struct Runtime {
         cs_stage(where,code);
     }
     J health() const {
-        return {{"app","CloudSave"},{"version","0.2.0-beta.2"},{"stage",stage},{"code",error}};
+        return {{"app","CloudSave"},{"version","0.2.0-beta.3"},{"stage",stage},{"code",error}};
     }
 };
 bool sendAll(Socket fd,string_view bytes){

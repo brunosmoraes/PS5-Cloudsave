@@ -1,10 +1,10 @@
 from pathlib import Path
-import os, subprocess, sys, hashlib, concurrent.futures, urllib.request, shutil
+import io, zipfile, os, subprocess, sys, hashlib, concurrent.futures, urllib.request, shutil
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 cache = Path(".cache")
 cache.mkdir(exist_ok=True)
-SDK = cache / "ps5-payload-sdk"
+SDK = cache / "sdk-dfcd88c" / "ps5-payload-sdk"
 LLVM = cache / "llvm-mingw-20250910-ucrt-x86_64"
 TLS = cache / "mbedtls-3.6.8"
 def package(name, url, sha, output, *members):
@@ -17,8 +17,27 @@ def package(name, url, sha, output, *members):
             raise ValueError(f"Unexpected SHA-256: {file}")
     if not output.exists():
         subprocess.run(["tar", "-xf", str(file), "-C", str(cache), *members], check=True)
-package("sdk.zip","ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip",
-        "2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2", SDK)
+# v0.50 predates the SDK's firmware 14.42 support. Never reuse that cache.
+def firmware_sdk():
+    archive=cache/"sdk-dfcd88c.zip"
+    if not archive.exists():
+        urllib.request.urlretrieve("https://nightly.link/ps5-payload-dev/sdk/actions/artifacts/17634219432.zip",archive)
+    outer=archive.read_bytes()
+    if hashlib.sha256(outer).hexdigest()!="f92f19cc2e22d375ec51071340ef5952882e3665b8fc696c9ebbae30ada8edf9":
+        raise ValueError("Unexpected SDK artifact digest")
+    inner=zipfile.ZipFile(io.BytesIO(outer)).read("ps5-payload-sdk.zip")
+    if hashlib.sha256(inner).hexdigest()!="523c315edfd47edbd8d96c50f144cb056406182a14b0efd588a301384a958f77":
+        raise ValueError("Unexpected SDK package digest")
+    with zipfile.ZipFile(io.BytesIO(inner)) as package:
+        crt="ps5-payload-sdk/target/lib/crt1.o"
+        if not (SDK.parent/crt).exists() or not (SDK.parent/".complete").exists():
+            SDK.parent.mkdir(exist_ok=True)
+            (SDK.parent/"sdk.zip").write_bytes(inner)
+            subprocess.run(["tar","-xf",str(SDK.parent/"sdk.zip"),"-C",str(SDK.parent)],check=True)
+            (SDK.parent/".complete").touch()
+        if (SDK.parent/crt).read_bytes()!=package.read(crt):
+            raise ValueError("Inconsistent cached SDK startup object")
+firmware_sdk()
 package("tls.tar.bz2","Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
         "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b", TLS)
 if os.name == "nt":
@@ -44,7 +63,7 @@ def compile_one(src):
     opts = (["-std=c++20", "-fexceptions", "-frtti", "-Wall", "-Wframe-larger-than=16384",
             "-isystem", str(sdk/"include/c++/v1")] if cpp else ["-std=gnu11"])
     opts += ["-isystem",str(sdk/"include")]
-    obj = cache/(src.name+".o")
+    obj = cache/("dfcd88c-"+src.name+".o")
     if cpp or not obj.exists() or obj.stat().st_mtime < max(p.stat().st_mtime for p in [src,Path(__file__),Path("cs_tls.h")]):
         proc = subprocess.run(flags + opts + ["-c",str(src),"-o",str(obj)],capture_output=True)
         if proc.stderr: sys.stderr.buffer.write(proc.stderr)
@@ -74,3 +93,10 @@ link = [ld, "-m","elf_x86_64","-pie","-T", str(SDK/"ldscripts/elf_x86_64.x"),"--
     "-lSceUserService", "-o", out]
 subprocess.run(link,check=True)
 print(out, Path(out).stat().st_size, hashlib.sha256(Path(out).read_bytes()).hexdigest())
+
+# Keep the minimal notification check independent of the web and cloud modules.
+probe="CloudSaveCheck.elf"
+probe_link=link[:link.index(objects[0])]+[compile_one(Path("check.c")),str(lib/"crt1.o"),
+    "-lc","-lkernel_web","-lSceLibcInternal","-lSceNet","-o",probe]
+subprocess.run(probe_link,check=True)
+print(probe,Path(probe).stat().st_size,hashlib.sha256(Path(probe).read_bytes()).hexdigest())

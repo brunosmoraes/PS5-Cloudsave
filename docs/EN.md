@@ -1,10 +1,12 @@
 # PS5 CloudSave · Test build
 
-[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.2](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.2)
+[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.3](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.3)
 
 CloudSave runs on the console. Choose OneDrive or Google Drive per profile. The built-in dashboard works in English, Brazilian Portuguese and Spanish. It uses your browser language and remembers your selection.
 
 > **Experimental.** The ELF and simulated flows have been tested locally. Hardware behavior on firmware 14.42 and uploads to real accounts are unverified. Keep an independent backup. There is no restore function in this build.
+
+If the previous build failed to start, run **CloudSaveCheck.elf** first with notifications enabled. It should show `CloudSave Check 3 OK` and exit. This optional check does not open port 7079 or access saves. Start **CloudSave.elf** separately for the dashboard.
 
 1. Close any games, verify the [checksum](../dist/SHA256SUMS) and open CloudSave.elf using your existing homebrew manager.
 2. Scan the TV QR code or open `http://PS5-IP:7079` on the same trusted network and enter the 12-character code from the PS5 notification. The code grants access to all profiles and changes on restart.
@@ -24,4 +26,4 @@ Use a trusted network. Local HTTP is unencrypted. Never forward port 7079 or sha
 
 ## Connection refused
 
-Look for the CloudSave beta 2 notification. Open `http://PS5-IP:7079/health`. If it reports `READY`, return to the main page and pair. If unreachable, check `/data/CloudSave/startup.log`. Share only the stage and numeric error, never the pairing code or state file.
+Look for the `CloudSave beta 3 - Starting / Iniciando` notification. Open `http://PS5-IP:7079/health`. If it reports `READY`, return to the main page and pair. If unreachable, check `/data/CloudSave/startup.log`. Share only the stage and numeric error, never the pairing code or state file.

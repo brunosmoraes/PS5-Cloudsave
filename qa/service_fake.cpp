@@ -16,12 +16,12 @@ int respond(const J &r,char *out,size_t cap,int code=200){
     auto text=r.dump();assert(text.size()<cap);strcpy(out,text.c_str());return code;
 }
 extern "C" int cs_request_location(const char *verb,const char *url,const char *h,const void *p,size_t n,char *out,size_t cap,char *location,size_t room){
-    assert(string(url).starts_with(driveUpload+"?")&&string(verb)=="POST");
+    assert(string(url).starts_with(string(driveUpload)+"?")&&string(verb)=="POST");
     assert(string(h).find("Bearer google-access")!=string::npos);
     auto meta=J::parse(string(static_cast<const char*>(p),n));
     nameGoogle=meta.at("name");
     assert(nameGoogle.starts_with("fe-")&&meta.at("parents")[0]=="folder");
-    string session=driveUpload+"?upload_id=demo";
+    string session=string(driveUpload)+"?upload_id=demo";
     assert(session.size()<room);strcpy(location,session.c_str());
     return respond(J::object(),out,cap);
 }
@@ -47,7 +47,7 @@ extern "C" int cs_request(const char *verb,const char *uri,const char *h,const v
         assert(nameMS.starts_with("ab-"));
         return respond({{"uploadUrl","https://test.up.1drv.com/content"}},out,cap);
     }
-    if(url.starts_with(driveApi+"?")){
+    if(url.starts_with(string(driveApi)+"?")){
         assert(headers.find("Bearer google-access")!=string::npos);
         if(url.find("folder")!=string::npos && url.find("mimeType")!=string::npos)
             return respond(J::parse(R"({"files":[{"id":"folder"}]})"),out,cap);

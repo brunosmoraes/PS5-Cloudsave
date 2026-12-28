@@ -1,6 +1,7 @@
 # Compilação e dependências
 /assets.h
 /native/CloudSave.elf
+/native/CloudSaveCheck.elf
 /native/.cache/
 /qa/.deps/
 /qa/screenshots/

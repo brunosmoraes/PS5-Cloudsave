@@ -7,22 +7,29 @@ root=Path(__file__).resolve().parent
 subprocess.run([sys.executable,root/'qa/verify_elf.py'],check=True)
 out=root/'release'
 out.mkdir(exist_ok=True)
-binary=root/'native/CloudSave.elf'
+version='0.2.0-beta.3'
+binaries=['native/CloudSave.elf','native/CloudSaveCheck.elf']
+def hashes(paths):
+    return ''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in paths).encode()
+checksums=hashes([root/item for item in binaries])
+ps5=f'CloudSave-{version}-PS5.zip'
+sources=f'CloudSave-{version}-Fontes.zip'
 def bundle(name,items):
     with ZipFile(out/name,"w",ZIP_DEFLATED) as z:
         for item in items:
-            z.write(root/item,'CloudSave.elf' if item=='native/CloudSave.elf' else item)
+            z.write(root/item,Path(item).name if item in binaries else item)
         for doc in ('docs/EN.md','docs/ES.md','docs/acesso.png','docs/celular.png','docs/painel.png','docs/tv.png','native/README.md'):
             z.write(root/doc,doc)
-        z.writestr("dist/SHA256SUMS",sha256(binary.read_bytes()).hexdigest()+"  CloudSave.elf\n")
+        z.writestr("dist/SHA256SUMS",checksums)
     with ZipFile(out/name) as z:
         assert z.testzip() is None
         print(name,len(z.namelist()),(out/name).stat().st_size)
 common=['README.md','RELEASE.md','THIRD-PARTY.md','native/mbedTLS-LICENSE.txt']
-bundle("CloudSave-0.2.0-beta.2-PS5.zip",common+["native/CloudSave.elf"])
-bundle("CloudSave-0.2.0-beta.2-Fontes.zip",common+[
+bundle(ps5,common+binaries)
+bundle(sources,common+[
     'server.cpp','archive.hpp','service.hpp','cloud.hpp','sync.hpp','watch.hpp','embed.py','package_release.py',
-    'native/build.py','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/entropy.hpp','native/entropy_test.cpp','native/listener.hpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
+    'native/build.py','native/check.c','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/entropy.hpp','native/entropy_test.cpp','native/listener.hpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
     'web/app.js','web/index.html','web/style.css','web/qr.js',
     'vendor/json.hpp','vendor/miniz.c','vendor/miniz.h','vendor/picosha2.h','vendor/PicoSHA2-LICENSE',
     'qa/verify_elf.py','qa/http_smoke.py','qa/http_fake.cpp','qa/web_smoke.py','qa/service_smoke.py','qa/service_fake.cpp','qa/archive_smoke.py'])
+(out/'SHA256SUMS').write_bytes(checksums+hashes([out/ps5,out/sources]))

@@ -10,10 +10,10 @@
 namespace cs {
 using J=nlohmann::json;
 using namespace std;
-const string login="https://login.microsoftonline.com/consumers/oauth2/v2.0/";
-const string graph="https://graph.microsoft.com/v1.0/me/drive/";
-const string formType="Content-Type: application/x-www-form-urlencoded\r\n";
-const string jsonType="Content-Type: application/json\r\n";
+inline constexpr char login[]="https://login.microsoftonline.com/consumers/oauth2/v2.0/";
+inline constexpr char graph[]="https://graph.microsoft.com/v1.0/me/drive/";
+inline constexpr char formType[]="Content-Type: application/x-www-form-urlencoded\r\n";
+inline constexpr char jsonType[]="Content-Type: application/json\r\n";
 struct Reply { int status; J data; };
 inline Reply request(const string &method,const string &url,const string &headers="",const string &body="",size_t maxSize=256*1024){
     vector<char> reply(maxSize+1);
@@ -61,7 +61,7 @@ inline J device(const J &client){
     const bool google=client.contains("secret");
     string body="client_id="+encode(client.at("id"))+"&scope="+encode(google?
         "https://www.googleapis.com/auth/drive.file":"offline_access Files.ReadWrite.AppFolder");
-    auto result=success(request("POST",google?"https://oauth2.googleapis.com/device/code":login+"devicecode",formType,body));
+    auto result=success(request("POST",google?"https://oauth2.googleapis.com/device/code":string(login)+"devicecode",formType,body));
     check(!result.at("user_code").get<string>().empty() && !result.at("device_code").get<string>().empty());
     return result;
 }
@@ -69,7 +69,7 @@ inline Reply exchange(const J &client,const string &secret,bool refresh){
     bool google=client.contains("secret");
     string form="client_id="+encode(client.at("id"));
     if(google) form+="&client_secret="+encode(client.at("secret"));
-    return request("POST",google?"https://oauth2.googleapis.com/token":login+"token",formType,form+
+    return request("POST",google?"https://oauth2.googleapis.com/token":string(login)+"token",formType,form+
         (refresh?"&grant_type=refresh_token&refresh_token=":"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=")+encode(secret));
 }
 // Microsoft supplies a preauthorized session URL. Only graph.microsoft.com
@@ -77,10 +77,10 @@ inline Reply exchange(const J &client,const string &secret,bool refresh){
 template<class Active>
 void upload(const string &access,const string &name,const string &path,Active active){
     const string auth=bearer(access);
-    const auto root=success(request("GET",graph+"special/approot",auth));
+    const auto root=success(request("GET",string(graph)+"special/approot",auth));
     string id=root.at("id");
     check(!id.empty());
-    const string base=graph+"items/"+encode(id)+":/"+encode(name)+":/createUploadSession";
+    const string base=string(graph)+"items/"+encode(id)+":/"+encode(name)+":/createUploadSession";
     const auto size=fs::file_size(path);
     check(size && active());
     auto session=success(request("POST",base,auth+jsonType,R"({"item":{"@microsoft.graph.conflictBehavior":"replace"}})"));
@@ -101,10 +101,10 @@ void upload(const string &access,const string &name,const string &path,Active ac
             && result.data.at("size").get<uint64_t>()==size && result.data.value("name","")==name);
     }
 }
-const string driveApi="https://www.googleapis.com/drive/v3/files";
-const string driveUpload="https://www.googleapis.com/upload/drive/v3/files";
+inline constexpr char driveApi[]="https://www.googleapis.com/drive/v3/files";
+inline constexpr char driveUpload[]="https://www.googleapis.com/upload/drive/v3/files";
 inline string googleFind(const string &auth,const string &query,const string &size=""){
-    J result=success(request("GET",driveApi+"?fields=files(id,size)&pageSize=100&q="+encode("trashed=false and "+query),auth));
+    J result=success(request("GET",string(driveApi)+"?fields=files(id,size)&pageSize=100&q="+encode("trashed=false and "+query),auth));
     for(const auto &item:result.at("files")){
         if(!size.empty() && item.value("size","")!=size)continue;
         string id=item.at("id");
@@ -121,7 +121,7 @@ void uploadGoogle(const string &access,const string &name,const string &path,Act
     string folder=googleFind(auth,"name='PS5 CloudSave' and mimeType='application/vnd.google-apps.folder' and 'root' in parents");
     if(folder.empty()){
         J meta={{"name","PS5 CloudSave"},{"mimeType","application/vnd.google-apps.folder"}};
-        folder=success(request("POST",driveApi+"?fields=id",auth+jsonType,meta.dump())).at("id").get<string>();
+        folder=success(request("POST",string(driveApi)+"?fields=id",auth+jsonType,meta.dump())).at("id").get<string>();
         check(!folder.empty() && folder.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==string::npos);
     }
     // A successful last fragment may have lost its HTTP response. Reconcile it
@@ -131,10 +131,10 @@ void uploadGoogle(const string &access,const string &name,const string &path,Act
     string body=meta.dump();
     string head=auth+jsonType+"X-Upload-Content-Type: application/zip\r\nX-Upload-Content-Length: "+to_string(size)+"\r\n";
     vector<char> reply(65536),location(16384);
-    string endpoint=driveUpload+"?uploadType=resumable&fields=id,name,size";
+    string endpoint=string(driveUpload)+"?uploadType=resumable&fields=id,name,size";
     int status=cs_request_location("POST",endpoint.c_str(),head.c_str(),body.data(),body.size(),reply.data(),reply.size(),location.data(),location.size());
     string url=location.data();
-    check(status==200 && url.starts_with(driveUpload+"?") && url.find("upload_id=")!=string::npos &&
+    check(status==200 && url.starts_with(string(driveUpload)+"?") && url.find("upload_id=")!=string::npos &&
         url.find_first_of("\r\n\\ #")==string::npos);
     ifstream input(path,ios::binary);
     string chunk(1024*1024,'\0');

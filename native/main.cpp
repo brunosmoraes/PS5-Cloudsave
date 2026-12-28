@@ -56,7 +56,7 @@ extern "C" void cs_stage(const char* stage,int code){
     int flags=O_WRONLY|O_CREAT|O_NOFOLLOW|(!strcmp(stage,"MAIN")?O_TRUNC:O_APPEND);
     int fd=open("/data/CloudSave/startup.log",flags,0600);
     char line[128]{};
-    std::snprintf(line,sizeof line,"CloudSave beta 2 | %s | %d\n",stage,code);
+    std::snprintf(line,sizeof line,"CloudSave beta 3 | %s | %d\n",stage,code);
     if(fd>=0){(void)write(fd,line,strlen(line));close(fd);}
     if(code!=0)notify(line);
     errno=saved;
@@ -86,9 +86,11 @@ extern "C" void cs_ready(const char *key,bool allowBrowser) {
     }
 }
 int main(){
-    (void)mkdir("/data/CloudSave",0700);
+    notify("CloudSave beta 3 - Starting / Iniciando");
+    int err=0;
+    if(mkdir("/data/CloudSave",0700)!=0 && errno!=EEXIST)err=errno;
     cs_stage("MAIN",0);
-    notify("CloudSave beta 2 • Starting / Iniciando");
+    if(err)cs_stage("DIRECTORY",err);
     signal(SIGPIPE,SIG_IGN);
     signal(SIGHUP,SIG_IGN);
     return cloudsave_run(port);
