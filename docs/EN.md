@@ -1,6 +1,6 @@
 # PS5 CloudSave · Test build
 
-[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.1](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.1)
+[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.2](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.2)
 
 CloudSave runs on the console. Choose OneDrive or Google Drive per profile. The built-in dashboard works in English, Brazilian Portuguese and Spanish. It uses your browser language and remembers your selection.
 
@@ -21,3 +21,7 @@ For personal OneDrive, register an app supporting personal accounts, enable [pub
 For Google Drive, enable the Drive API, configure consent and register a [TV and limited-input device client](https://developers.google.com/identity/protocols/oauth2/limited-input-device) with `drive.file`. Add your test account if required. Enter that dedicated client ID and secret, preferably directly on the PS5. Google backups appear in **PS5 CloudSave**.
 
 Use a trusted network. Local HTTP is unencrypted. Never forward port 7079 or share `/data/CloudSave/state.json`. OAuth credentials are stored there without encryption at rest. Cloud transfers use HTTPS. Unlinking does not erase previous backups or queued files.
+
+## Connection refused
+
+Look for the CloudSave beta 2 notification. Open `http://PS5-IP:7079/health`. If it reports `READY`, return to the main page and pair. If unreachable, check `/data/CloudSave/startup.log`. Share only the stage and numeric error, never the pairing code or state file.

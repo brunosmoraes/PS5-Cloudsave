@@ -11,14 +11,14 @@ O script baixa SDK ps5-payload-dev v0.50, mbedTLS 3.6.8 e, no Windows x64, LLVM-
 
 ## Funcionamento
 
-- O homebrew seleciona o IPv4 do console e a porta 7079. A cada inicialização, ele gera um código aleatório de 12 caracteres com a API de aleatoriedade do sistema.
+- O servidor abre a porta 7079 em todas as interfaces IPv4 e confere os endereços locais e remotos de cada conexão. A cada inicialização, ele gera um código aleatório de 12 caracteres usando blocos verificados do gerador do sistema. A rota /health não exibe dados de usuário e não precisa de pareamento.
 - Com o serviço pronto, uma notificação exibe o endereço pessoal. Na primeira configuração, se o serviço de sistema confirmar que não há jogo ativo e /data/CloudSave/state.json ainda não existir, o app solicita a abertura da tela /tv com o código no fragmento da URL. O navegador e as notificações dependem do firmware e do processo que executa o ELF.
 - Se o navegador interno não abrir, digite o endereço da notificação no telefone conectado à mesma rede. Para exibir o QR no navegador de uma TV, acrescente tv antes do # no mesmo endereço. O código concede administração até o serviço reiniciar. Mantenha-o privado.
 - O painel usa HTTP local. Use uma rede doméstica de confiança, sem redirecionar a porta para a internet. O app não modifica a inicialização do console.
 - O cliente de nuvem usa mbedTLS com verificação obrigatória da cadeia, do nome e das datas, raízes Mozilla incluídas via certifi, sem seguir redirecionamentos. A lista de raízes é incorporada na compilação. Recompile periodicamente com certifi atualizado. Verifique a data do PS5 e a conectividade com o provedor de nuvem.
 - A compilação e a inspeção de símbolos não comprovam funcionamento em hardware. A validação no PS5 precisa incluir abertura da tela, acesso a arquivos, consentimento no provedor e envio de um backup piloto com comparação do ZIP.
 
-Se o console iniciar sem um endereço de rede, o app aguarda o IPv4 local e tenta novamente a cada cinco segundos. Uma notificação avisa após 30 segundos. Enquanto o IPv4 estiver indisponível na partida, o painel e o monitor ainda não iniciam. Uma alteração de endereço depois que o painel estiver ativo exige reiniciar o app. O idioma das notificações segue o sistema em português, espanhol ou inglês, com inglês como padrão.
+O servidor pode iniciar antes de a rede receber um IPv4. Se a notificação exibir IP-PS5, use o endereço atual do console seguido de :7079 e digite o código mostrado. O idioma das notificações segue o sistema em português, espanhol ou inglês.
 
 ## Consulta de jogos e usuários
 

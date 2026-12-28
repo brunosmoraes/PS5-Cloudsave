@@ -19,10 +19,10 @@ def bundle(name,items):
         assert z.testzip() is None
         print(name,len(z.namelist()),(out/name).stat().st_size)
 common=['README.md','RELEASE.md','THIRD-PARTY.md','native/mbedTLS-LICENSE.txt']
-bundle("CloudSave-0.2.0-beta.1-PS5.zip",common+["native/CloudSave.elf"])
-bundle("CloudSave-0.2.0-beta.1-Fontes.zip",common+[
+bundle("CloudSave-0.2.0-beta.2-PS5.zip",common+["native/CloudSave.elf"])
+bundle("CloudSave-0.2.0-beta.2-Fontes.zip",common+[
     'server.cpp','archive.hpp','service.hpp','cloud.hpp','sync.hpp','watch.hpp','embed.py','package_release.py',
-    'native/build.py','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
+    'native/build.py','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/entropy.hpp','native/entropy_test.cpp','native/listener.hpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
     'web/app.js','web/index.html','web/style.css','web/qr.js',
     'vendor/json.hpp','vendor/miniz.c','vendor/miniz.h','vendor/picosha2.h','vendor/PicoSHA2-LICENSE',
-    'qa/verify_elf.py','qa/web_smoke.py','qa/service_smoke.py','qa/service_fake.cpp','qa/archive_smoke.py'])
+    'qa/verify_elf.py','qa/http_smoke.py','qa/http_fake.cpp','qa/web_smoke.py','qa/service_smoke.py','qa/service_fake.cpp','qa/archive_smoke.py'])

@@ -1,6 +1,6 @@
 # PS5 CloudSave · Versión de prueba
 
-[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.1](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.1)
+[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.2](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.2)
 
 CloudSave funciona en la consola. Cada perfil puede elegir OneDrive o Google Drive. El panel detecta el idioma del navegador y recuerda tu selección de español, portugués de Brasil o inglés.
 
@@ -21,3 +21,7 @@ Para OneDrive personal, registra una aplicación que admita cuentas personales, 
 Para Google Drive, habilita la API de Drive, configura el consentimiento y registra un [cliente para televisores y dispositivos de entrada limitada](https://developers.google.com/identity/protocols/oauth2/limited-input-device) con `drive.file`. Añade la cuenta de prueba si procede. Introduce el ID y el secreto de ese cliente dedicado, preferiblemente en la propia consola. Las copias se guardan en **PS5 CloudSave**.
 
 Usa una red de confianza. El panel local utiliza HTTP sin cifrado. No expongas el puerto 7079 ni compartas `/data/CloudSave/state.json`. Las credenciales OAuth se almacenan sin cifrar en el disco. Los envíos a la nube usan HTTPS. Desvincular la cuenta conserva las copias y los ZIP pendientes.
+
+## Conexión rechazada
+
+Busca la notificación CloudSave beta 2 y abre `http://IP-DE-LA-PS5:7079/health`. Si aparece `READY`, vuelve a la página principal y vincula el dispositivo. Si no responde, revisa `/data/CloudSave/startup.log`. Comparte solo la etapa y el error numérico, nunca el código ni el archivo de estado.

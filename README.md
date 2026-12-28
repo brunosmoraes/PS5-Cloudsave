@@ -1,13 +1,13 @@
 # PS5 CloudSave
 
-**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.1)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
+**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.2)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
 
 O CloudSave é um cliente independente de backup para PS5 com suporte a homebrew. O próprio console detecta o fechamento do jogo, espera os arquivos estabilizarem e envia os saves alterados para o **OneDrive ou Google Drive** escolhido para cada perfil.
 
 O painel funciona em português do Brasil, inglês e espanhol. Use o navegador do console, do celular ou do PC para configurar. Depois, pode fechar a página. Esta versão dispensa o Prospero Manager e o computador ligado.
 
 > [!WARNING]
-> **0.2.0-beta.1 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. A execução no firmware 14.42, a identificação de jogo fechado, o Google Drive e o OneDrive reais ainda precisam ser validados. Preserve uma cópia independente dos saves. A versão não faz restauração.
+> **0.2.0-beta.2 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. A execução no firmware 14.42, a identificação de jogo fechado, o Google Drive e o OneDrive reais ainda precisam ser validados. Preserve uma cópia independente dos saves. A versão não faz restauração.
 
 ![Perfis, provedor e histórico no painel web](docs/painel.png)
 
@@ -27,13 +27,27 @@ As imagens usam dados fictícios. Para conectar, use o código exibido pelo seu 
 
 ## Primeiro teste no PS5
 
-1. Feche os jogos. Baixe o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.1/CloudSave.elf) e compare o SHA-256 com [o arquivo de verificação](dist/SHA256SUMS). Carregue o ELF pelo gerenciador de homebrew que você já utiliza.
+1. Feche os jogos. Baixe o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.2/CloudSave.elf) e compare o SHA-256 com [o arquivo de verificação](dist/SHA256SUMS). Carregue o ELF pelo gerenciador de homebrew que você já utiliza.
 2. O CloudSave tenta abrir o QR na TV na primeira execução. Se o navegador não abrir, veja a notificação do PS5. Abra `http://IP-DO-PS5:7079` em um navegador da mesma rede e digite os 12 caracteres. O endereço `/tv` mostra o QR em uma sessão autorizada.
 3. Selecione o perfil e faça primeiro um **teste de cópia local**. Escolha um jogo pequeno pelo ID, por exemplo um código PPSA ou CUSA. Aguarde o fechamento do jogo e a estabilização. Confira o histórico e o ZIP em `/data/CloudSave/local`. O teste local dispensa credenciais e fica fora da fila da nuvem.
 4. Para testar a nuvem, registre o aplicativo no provedor escolhido, vincule a conta do jogador e ative o envio para esse perfil. O monitoramento geral também precisa estar ligado.
 5. Abra o jogo, salve uma alteração e feche o jogo por completo. Verifique o histórico, baixe o ZIP da nuvem e confira o conteúdo. Repita sem gravar uma alteração e confirme que não surgiu uma segunda cópia.
 
 Quem atualiza da versão 0.1 deve conferir os vínculos e reativar o envio. Não execute duas versões do serviço ao mesmo tempo.
+
+## Se a porta 7079 não abrir
+
+Na beta 2, procure a notificação inicial **CloudSave beta 2**. Depois teste `http://IP-DO-PS5:7079/health` em uma rede privada, usando HTTP. A resposta contém a versão, a etapa e um número, sem códigos de acesso ou dados dos jogadores.
+
+| Etapa | Interpretação |
+| --- | --- |
+| `READY` | O servidor e as tarefas do aplicativo iniciaram. Volte à página principal para parear. |
+| `SOCKET`, `BIND`, `LISTEN` | Não foi possível abrir a porta. Confira se outra instância já está rodando. |
+| `PAIR` | Não foi possível gerar o código com segurança. A API privada permanece bloqueada. |
+| `STORAGE` ou `STATE` | Confira o espaço livre e o acesso à pasta. O arquivo de configuração original é preservado. |
+| `AUTH`, `SENDER`, `MONITOR` | O sistema recusou a criação de uma tarefa. Anote o código numérico. |
+
+Se nem a página de diagnóstico abrir, consulte `/data/CloudSave/startup.log`. O último registro indica a última etapa alcançada, quando houve permissão de gravação. Se não houver log, informe se apareceu a primeira notificação. Não envie a URL com o código, QR Code ou `state.json`.
 
 ## O que acontece ao fechar o jogo
 
@@ -76,6 +90,7 @@ python -m pip install certifi==2026.7.22 playwright pillow zxing-cpp
 python native/build.py
 python qa/archive_smoke.py
 python qa/service_smoke.py
+python qa/http_smoke.py
 python qa/verify_elf.py
 python qa/web_smoke.py --qr
 python package_release.py

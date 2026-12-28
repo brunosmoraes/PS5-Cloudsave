@@ -1,23 +1,40 @@
+#include "native/listener.hpp"
 #include "sync.hpp"
 #include "assets.h"
-#include <sys/socket.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
+#include <memory>
+#include <pthread.h>
 #include <charconv>
 #include <sstream>
 #include <cerrno>
 #include <cstring>
-extern "C" void cs_ready();
+extern "C" void cs_ready(const char*,bool);
+extern "C" void cs_stage(const char*,int);
+extern "C" bool cs_pair(char*);
+extern "C" int sceUserServiceInitialize(void*);
 namespace cs {
-bool sendAll(int fd,string_view bytes){
+struct Runtime {
+    unique_ptr<Service> svc;
+    string token;
+    string stage="LISTEN";
+    int error=0;
+    void mark(const char *where,int code=0){
+        stage=where;
+        error=code;
+        cs_stage(where,code);
+    }
+    J health() const {
+        return {{"app","CloudSave"},{"version","0.2.0-beta.2"},{"stage",stage},{"code",error}};
+    }
+};
+bool sendAll(Socket fd,string_view bytes){
     while(!bytes.empty()){
-        auto n=send(fd,bytes.data(),bytes.size(),MSG_NOSIGNAL);
+        auto n=send(fd,bytes.data(),static_cast<int>(bytes.size()),sendFlags);
         if(n<=0) return false;
         bytes.remove_prefix(n);
     }
     return true;
 }
-void respond(int fd,int status,const string &type,string_view content){
+void respond(Socket fd,int status,const string &type,string_view content){
     string header="HTTP/1.1 "+to_string(status)+(status==200?" OK":" Error")+
         "\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
         "Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'\r\n"
@@ -25,10 +42,9 @@ void respond(int fd,int status,const string &type,string_view content){
         to_string(content.size())+"\r\n\r\n";
     if(sendAll(fd,header)) sendAll(fd,content);
 }
-void handle(int fd,Service &svc,const string &host,const string &token){
-    timeval timeout{4,0};
-    setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
-    setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
+void handle(Socket fd,Runtime &runtime,const string &host){
+    timeout(fd);
+    const string &token=runtime.token;
     string input;
     auto readMore=[&]{
         char buf[2048];
@@ -57,6 +73,10 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     }
     require(fields["host"]==host && (!fields.contains("origin") || fields["origin"]=="http://"+host),"bad_request",403);
     require(!fields.contains("transfer-encoding"),"bad_request");
+    if(method=="GET" && path=="/health")return respond(fd,200,"application/json",runtime.health().dump());
+    if(token.empty()){
+        return respond(fd,503,"application/json",runtime.health().dump());
+    }
     if(method=="GET"){
         if(path=="/"||path=="/tv"||path=="/tv/")return respond(fd,200,"text/html",index_html);
         if(path=="/style.css")return respond(fd,200,"text/css",style_css);
@@ -68,7 +88,16 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     key.resize(token.size());
     for(size_t i=0;i<token.size();++i) diff|=key[i]^token[i];
     require(!diff,"bad_request",401);
-    if(method=="GET" && path=="/api/status")return respond(fd,200,"application/json",svc.status().dump(-1,' ',false,J::error_handler_t::replace));
+    if(method=="GET" && path=="/api/status"){
+        J status=runtime.svc?runtime.svc->status():J{
+            {"console",{{"online",false},{"name","PlayStation 5"},{"automatic",false},{"settleSeconds",5}}},
+            {"history",J::array()},{"profiles",J::array()},{"cloudReady",false},{"googleReady",false}};
+        if(runtime.error) status["message"]="startup";
+        status["health"]=runtime.health();
+        return respond(fd,200,"application/json",status.dump(-1,' ',false,J::error_handler_t::replace));
+    }
+    require(runtime.svc && !runtime.error,"startup",503);
+    auto &svc=*runtime.svc;
     require(method=="POST" && path.starts_with("/api/"),"bad_request",404);
     require(fields["content-type"].starts_with("application/json"),"bad_request",415);
     string size=fields["content-length"];
@@ -80,47 +109,111 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     require(data.is_object(),"bad_request");
     respond(fd,200,"application/json",svc.action(path,data).dump());
 }
-void serve(int fd,Service &svc,string host,string token){
-    while(true){
-        int c=accept(fd,nullptr,nullptr);
-        if(c<0){this_thread::sleep_for(chrono::milliseconds(100));continue;}
-        try{handle(c,svc,host,token);}
-        catch(const ApiError &e){respond(c,e.code,"application/json",J{{"error",e.message}}.dump());}
-        catch(...){respond(c,502,"application/json",R"({"error":"error"})");}
-        close(c);
+void handlePeer(Socket client,Runtime &runtime,const sockaddr_in &peer){
+    try{
+        const auto host=localHost(client);
+        if(privateAddress(peer.sin_addr) && !host.empty())handle(client,runtime,host);
+    }catch(const ApiError &e){respond(client,e.code,"application/json",J{{"error",e.message}}.dump());}
+    catch(...){respond(client,502,"application/json",R"({"error":"error"})");}
+    closeFd(client);
+}
+#ifndef CLOUDSAVE_HTTP_TEST
+using Worker=void*(*)(void*);
+int worker(Worker function,void *s){
+    pthread_attr_t attr;
+    int code=pthread_attr_init(&attr);
+    if(code)return code;
+    code=pthread_attr_setstacksize(&attr,1024*1024);
+    if(!code)code=pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+    pthread_t tid{};
+    if(!code)code=pthread_create(&tid,&attr,function,s);
+    pthread_attr_destroy(&attr);
+    return code;
+}
+void *monitor(void *p){
+    auto &svc=*static_cast<Service*>(p);
+    for(;;){
+        try{svc.tick();}catch(...){lock_guard lock(svc.guard);svc.notice="scan";}
+        sleep(1);
     }
 }
+void *authorization(void *p){
+    auto &svc=*static_cast<Service*>(p);
+    for(;;){
+        try{svc.authorize();}catch(...){lock_guard lock(svc.guard);svc.notice="network";}
+        sleep(1);
+    }
 }
-extern "C" int cloudsave_run(const char *ip,unsigned short port,const char *token){
+void *sender(void *p){
+    auto &svc=*static_cast<Service*>(p);
+    for(;;){
+        try{svc.runBackups();}catch(...){lock_guard lock(svc.guard);svc.notice="queue";}
+        sleep(2);
+    }
+}
+void *showPairing(void *p){
+    auto &runtime=*static_cast<Runtime*>(p);
+    cs_ready(runtime.token.c_str(),true);
+    return nullptr;
+}
+void initialize(Runtime &r){
+    r.mark("PAIR");
+    char key[13]{};
+    if(!cs_pair(key)){r.mark("PAIR",errno?errno:EIO);return;}
+    r.token=key;
+    r.mark("STORAGE");
+    try{r.svc=make_unique<Service>("/data/CloudSave");}
+    catch(const fs::filesystem_error &e){r.mark("STORAGE",e.code().value()?e.code().value():EIO);return;}
+    catch(const J::exception &){r.mark("STATE",EINVAL);return;}
+    catch(...){r.mark("STORAGE",errno?errno:EIO);return;}
+    r.mark("USERS");
+    sceUserServiceInitialize(nullptr);
+    struct Task { const char *name; Worker entry; };
+    for(const Task task: {Task{"AUTH",authorization},Task{"SENDER",sender},Task{"MONITOR",monitor}}){
+        r.mark(task.name);
+        int rc=worker(task.entry,r.svc.get());
+        if(rc){r.mark(task.name,rc);return;}
+    }
+    r.mark("READY");
+}
+#endif
+}
+#ifndef CLOUDSAVE_HTTP_TEST
+extern "C" int cloudsave_run(unsigned short port){
     using namespace cs;
-    try{
-        int fd=socket(AF_INET,SOCK_STREAM,0);
-        if(fd<0)return 1;
-        int on=1;
-        setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&on,sizeof on);
-        sockaddr_in address{};
-        address.sin_family=AF_INET;
-        address.sin_port=htons(port);
-        if(inet_pton(AF_INET,ip,&address.sin_addr)!=1 || ::bind(fd,(sockaddr*)&address,sizeof address) || listen(fd,12)){
-            close(fd);return 2;
+    static Runtime runtime;
+    bool initialized=false;
+    for(;;){
+        const char *step="SOCKET";
+        int error=0;
+        Socket fd=openListener(port,step,error);
+        if(fd==badFd){
+            cs_stage(step,error);
+            if(error==EADDRINUSE && !initialized)return 2;
+            sleep(10);continue;
         }
-        static Service svc("/data/CloudSave");
-        string host=string(ip)+":"+to_string(port);
-        thread([]{for(;;){
-            try{svc.tick();}catch(...){lock_guard lock(svc.guard);svc.notice="scan";}
-            this_thread::sleep_for(chrono::seconds(1));
-        }}).detach();
-        thread([]{for(;;){
-            try{svc.authorize();}catch(...){lock_guard lock(svc.guard);svc.notice="network";}
-            this_thread::sleep_for(chrono::seconds(1));
-        }}).detach();
-        thread([]{for(;;){
-            try{svc.runBackups();}catch(...){lock_guard lock(svc.guard);svc.notice="queue";}
-            this_thread::sleep_for(chrono::seconds(2));
-        }}).detach();
-        thread(serve,fd,ref(svc),host,string(token)).detach();
-        cs_ready();
-        serve(fd,svc,host,token);
-    }catch(...){return 3;}
-    return 0;
+        cs_stage("LISTEN",0);
+        if(!initialized){
+            initialize(runtime);
+            initialized=true;
+            // A browser request can wait for the first page to load. Keep
+            // the accept loop independent of the system browser.
+            if(!runtime.token.empty() && (runtime.error || worker(showPairing,&runtime)!=0))
+                cs_ready(runtime.token.c_str(),false);
+            if(!runtime.error)cs_stage("SERVING",0);
+        }
+        for(;;){
+            sockaddr_in peer{};
+            socklen_t n=sizeof peer;
+            auto client=accept(fd,reinterpret_cast<sockaddr*>(&peer),&n);
+            if(client==badFd){
+                int e=netError();
+                if(lostListener(e)){cs_stage("REOPEN",e);break;}
+                usleep(100000);continue;
+            }
+            handlePeer(client,runtime,peer);
+        }
+        closeFd(fd);
+    }
 }
+#endif

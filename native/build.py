@@ -69,8 +69,8 @@ if "--deps" in sys.argv:
 out = "CloudSave.elf"
 link = [ld, "-m","elf_x86_64","-pie","-T", str(SDK/"ldscripts/elf_x86_64.x"),"--eh-frame-hdr",
     "-z","max-page-size=0x4000", "-mllvm","-emulated-tls","--hash-style=gnu","--gc-sections","-s",
-    "-L"+str(lib),str(lib/"crt1.o"), *objects, "-lunwind", "-lc++abi", "-lc++", "-lc", "-lpthread",
-    "-lkernel_sys", "-lSceLibcInternal", "-lSceNet", "-lSceRandom","-lSceNetCtl","-lSceSystemService",
+    "-L"+str(lib),*objects, str(lib/"crt1.o"), "-lunwind", "-lc++abi", "-lc++", "-lc", "-lpthread",
+    "-lkernel_sys", "-lSceLibcInternal", "-lSceNet", "-lSceSystemService",
     "-lSceUserService", "-o", out]
 subprocess.run(link,check=True)
 print(out, Path(out).stat().st_size, hashlib.sha256(Path(out).read_bytes()).hexdigest())

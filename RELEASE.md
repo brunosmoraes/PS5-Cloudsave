@@ -1,18 +1,21 @@
-## Cliente independente para PS5
+## CloudSave 0.2.0 Beta 2 · Inicialização e diagnóstico
 
-O console detecta o fechamento ou a troca de jogo, aguarda **5 segundos sem gravações** e prepara uma cópia do save alterado. O intervalo pode variar de 1 a 120 segundos. Cada perfil pode escolher Google Drive ou OneDrive. O painel funciona em português do Brasil, inglês e espanhol. Esta versão dispensa o Prospero Manager e o PC ligado.
+Esta versão trata falhas que podiam impedir o acesso à porta 7079. A causa exata observada no PS5 ainda não foi confirmada em hardware.
 
-**Primeiro teste**
+1. Feche os jogos. Se a beta anterior estiver ativa, encerre-a antes do teste. Não apague a pasta de dados.
+2. Carregue o novo **CloudSave.elf**. Procure a notificação **CloudSave beta 2**.
+3. No celular, conectado à mesma rede do console, abra `http://IP-DO-PS5:7079/health`. Se aparecer `READY`, abra `http://IP-DO-PS5:7079` e use o código da notificação.
+4. Se a conexão for recusada, confira `/data/CloudSave/startup.log`. Informe somente a etapa e o número do erro ou se o arquivo não existe. Não compartilhe o código da notificação, o QR ou o arquivo de estado.
 
-1. Baixe `CloudSave.elf` ou o pacote `CloudSave-0.2.0-beta.1-PS5.zip`. Confira o SHA-256 em `SHA256SUMS`.
-2. Com os jogos fechados, carregue o ELF no console. Escaneie o QR da TV ou abra `http://IP-DO-PS5:7079` e informe o código da notificação.
-3. Selecione um perfil e faça o teste de cópia local com um jogo pequeno. Confira o ZIP em `/data/CloudSave/local`. Essa etapa não precisa de conta.
-4. Para testar envios reais, registre o cliente OAuth do provedor, vincule a conta e ative o envio. As credenciais de aplicativo não acompanham a beta.
+### Alterações
 
-**Limitações conhecidas**
+- O servidor começa a escutar antes de consultar os perfis e não depende de uma interface de rede específica. O acesso fica restrito a endereços privados, locais ou de loopback.
+- A geração do código e o TLS usam a fonte de aleatoriedade do sistema com validação do tamanho da resposta. A dependência de libSceRandom foi removida.
+- O painel mantém diagnósticos básicos em caso de falha de armazenamento, leitura da configuração ou criação das tarefas. Se a geração do código falhar, os dados privados ficam bloqueados.
+- A tentativa de abrir o QR no navegador do console não bloqueia o atendimento HTTP.
 
-- O ELF foi compilado e verificado estaticamente. Fechamento, espera, reinício e upload foram testados com dados e respostas simulados. Ainda é necessário confirmar o funcionamento no firmware 14.42 e o envio real aos dois provedores.
-- Se o sistema não informar com segurança qual jogo está aberto, a cópia fica em espera. Mantenha outra cópia dos seus saves. Não há restauração automática.
-- O painel usa HTTP local. Use uma rede privada e não compartilhe códigos, credenciais ou o arquivo de estado. O envio aos provedores usa HTTPS.
+### Validação
 
-[Guia em português](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.1/README.md) · [English](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.1/docs/EN.md) · [Español](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.1/docs/ES.md)
+O servidor foi testado por HTTP local com a porta ocupada, cabeçalhos de origem inválidos, configuração corrompida e falhas simuladas de inicialização. A execução no PS5 e os envios a contas reais ainda precisam de validação. Preserve uma cópia independente dos saves.
+
+[Guia em português](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.2/README.md) · [English](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.2/docs/EN.md) · [Español](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.2/docs/ES.md)

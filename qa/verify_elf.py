@@ -29,7 +29,9 @@ assert data.count(b"-----BEGIN CERTIFICATE-----")>50
 # Clang 21 may compare the 11-byte route as overlapping 8-byte immediates.
 status_compare = b"\x48\xb9/api/sta\x48\xbai/statusH3\x08H3P\x03"
 assert b"/api/status" in data or status_compare in data, "Check compiled status route"
-for marker in (b"libSceNet.sprx",b"libSceRandom.sprx",b"/data/CloudSave",
+# The two overlapping four-byte comparisons cover the seven bytes of /health.
+assert b"/health" in data or b"/hea\xbfalth" in data, "Check compiled health route"
+for marker in (b"libSceNet.sprx",b"kern.rng_pseudo", b"0.2.0-beta.2",b"/data/CloudSave",
                b"Content-Security-Policy:",b"X-CloudSave",
                b"login.microsoftonline.com",b"graph.microsoft.com",
                b"oauth2.googleapis.com", b"www.googleapis.com",
@@ -37,7 +39,7 @@ for marker in (b"libSceNet.sprx",b"libSceRandom.sprx",b"/data/CloudSave",
                b"sceUserServiceGetUserName",
                b"/user/home", b"savedata_prospero"):
     assert marker in data, f"Expected component absent: {marker!r}"
-for obsolete in (b"127.0.0.1:7070",b"/api/saves/backups",b"/data/ProsperoMgr",b"saves/backup-config",b"Prospero Manager"):
+for obsolete in (b"libSceRandom.sprx",b"sceRandomGetRandomNumber",b"sceNetCtlGetInfo",b"127.0.0.1:7070",b"/api/saves/backups",b"/data/ProsperoMgr",b"saves/backup-config",b"Prospero Manager"):
     assert obsolete not in data, f"Unexpected external manager dependency: {obsolete!r}"
 print("PASS: x86-64 PIE, PS5 segments, current web assets, CA bundle, local saves, two providers")
 print(binary.name,len(data),sha256(data).hexdigest())

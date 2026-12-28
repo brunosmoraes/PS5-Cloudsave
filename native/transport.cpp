@@ -1,4 +1,5 @@
 #include "transport.h"
+#include "entropy.hpp"
 #include "ca.h"
 #include <mbedtls/ssl.h>
 #include <mbedtls/entropy.h>
@@ -20,14 +21,11 @@
 #include <stdexcept>
 #include <chrono>
 
-extern "C" int sceRandomGetRandomNumber(void *,size_t);
 extern "C" int mbedtls_hardware_poll(void *,unsigned char *data,size_t n,size_t *done){
+    if(!done) return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
     *done=0;
-    while(*done<n){
-        auto amt=std::min<size_t>(n-*done,64);
-        if(sceRandomGetRandomNumber(data+*done,amt)!=0) return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-        *done+=amt;
-    }
+    if(!cs::secureRandom(data,n)) return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    *done=n;
     return 0;
 }
 namespace {
@@ -241,7 +239,7 @@ extern "C" int cs_request_location(const char *method,const char *url,const char
         auto c=make_unique<Connection>();
         c->open(host);
         string head=verb+" "+uri.substr(slash)+" HTTP/1.1\r\nHost: "+host+
-            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.2\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
+            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.2-beta.2\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
         if(verb!="GET") head+="Content-Length: "+to_string(size)+"\r\n";
         head+="\r\n";
         c->write(head.data(),head.size());

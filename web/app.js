@@ -50,6 +50,7 @@ function notice(code){
     storage:t('Verifique o espaço livre no console e na nuvem.','Check available space on the console and in the cloud.','Comprueba el espacio disponible en la consola y en la nube.'),
     scan:t('Verificando os saves.','Checking saves.','Buscando partidas.'),
     waiting:t('Aguardando o jogo fechar e o save terminar de gravar.','Waiting for the game to close and finish saving.','Esperando a que el juego se cierre y termine de guardar.'),
+    startup:t('Falha ao iniciar','Startup failed','Error de inicio')+' - '+(state?.health?.stage||'BOOT')+' ('+(state?.health?.code??0)+')',
     unsupported:t('Não foi possível identificar o jogo aberto.','Could not identify the running game.','No se pudo identificar el juego en ejecución.')+' · appId '+(state?.console?.appId ?? state?.appId ?? '—'),
     client_invalid:t('Confira os dados do aplicativo.','Check your app credentials.','Comprueba los datos de la aplicación.'),
     client_locked:t('O aplicativo tem vínculos ativos ou em andamento.','An account is linked or signing in.','Hay cuentas vinculadas o iniciando sesión.'),
@@ -386,7 +387,8 @@ function render() {
   $('manual').onclick=()=>backup(profile,false);
   $('localBackup').onclick=()=>backup(profile,true);
   const manage=t('Gerenciar backup','Manage backups','Gestionar copias');
-  if (!profile) hero(t('Nenhum perfil','No profiles','Sin perfiles'),ps.online?t('Abra um jogo e crie um save para começar.','Start a game and save your progress to get started.','Abre un juego y guarda una partida para empezar.'):notice('offline'),$('refreshBtn').title,refresh);
+  if (state.message==='startup') hero(t('Diagnóstico','Diagnostics','Diagnóstico'),notice('startup'),$('refreshBtn').title,refresh);
+  else if (!profile) hero(t('Nenhum perfil','No profiles','Sin perfiles'),ps.online?t('Abra um jogo e crie um save para começar.','Start a game and save your progress to get started.','Abre un juego y guarda una partida para empezar.'):notice('offline'),$('refreshBtn').title,refresh);
   else if (!profile.linked&&!ready(provider)) hero(t('Configure sua conta','Set up your account','Configura tu cuenta'),t('Cadastre o aplicativo para conectar sua conta ao ','Register the app to connect your account to ','Registra la aplicación para conectar tu cuenta a ')+service+'.',openSetup(provider),()=>setupClient(provider));
   else if (!profile.linked) hero(t('Conecte sua conta','Connect your account','Conecta tu cuenta'),t('Guarde os saves de ','Back up saves for ','Guarda las partidas de ')+nameOf(profile)+t(' no ',' on ',' en ')+service+'.',linkTitle(provider),()=>linkIntro(profile,provider));
   else if (!profile.enabled) hero(t('Envio pausado','Uploads paused','Subidas en pausa'),nameOf(profile)+t(' está vinculado ao ',' is linked to ',' está vinculado a ')+service+'.',t('Ativar envio','Enable uploads','Activar subidas'),()=>enable(profile));
