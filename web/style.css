@@ -50,16 +50,27 @@ button:active:not(:disabled),a:active{transform:scale(.975)}
 .gate input{width:100%;height:58px;border:1px solid #7295c47d;border-radius:15px;background:#0e1829;text-align:center;font:600 1.2rem/1.2 Consolas,monospace;letter-spacing:.18em;text-transform:uppercase}
 .gate input::placeholder{font:400 1rem/1.2 "Segoe UI",sans-serif;text-transform:none;letter-spacing:0;color:var(--muted)}
 .gate form button{width:100%;margin:14px 0 0}
-.gate.tv{grid-template-columns:1.2fr 1fr;text-align:left;justify-items:center;background:radial-gradient(ellipse at 27% 32%,#1a449d38,transparent 56%)}
-.tv .cloudArt{margin-left:0}
-.tv>div:first-child{max-width:590px}
-.tv h1{font-size:clamp(2.75rem,4.8vw,5.4rem)}
-.tv button{margin-left:0}
-.tv p{font-size:clamp(1.1rem,1.45vw,1.35rem)}
-#pairing{text-align:center}
+#notifyFeedback{font-size:.96rem;margin:14px 0 0;color:#c3e2ff}
+#notifyBtn{margin-top:10px}
+.gate.tv{grid-template-columns:1.4fr 1fr;text-align:left;justify-items:start;gap:4vw;padding:5vh 0}
+.tv>div:first-child{max-width:none;width:100%;min-width:0}
+.tv>div:first-child>.cloudArt{display:none}
+.tv h1{font-size:clamp(2.15rem,3.95vw,4.4rem);text-wrap:balance}
+.tv p{font-size:clamp(1.06rem,1.66vw,1.65rem);line-height:1.38;margin:1.7vh 0 0}
+.tv #gateText{color:#c0d1ec;max-width:43ch}
+.tv .pairActions{display:flex;gap:16px;flex-wrap:wrap;margin-top:3.5vh}
+.tv button{margin:0;min-height:50px;padding:13px 24px;font-size:clamp(1rem,1.3vw,1.3rem)}
+#pairing{width:100%;display:grid;place-items:center;min-width:0;isolation:isolate;position:relative}
+#pairing:before{content:"";position:absolute;inset:-20% -6%;background:radial-gradient(ellipse,#1a4d9cb3,transparent 69%);z-index:-1;pointer-events:none}
+#pairing .qr{width:min(100%,52vh,520px);box-shadow:0 0 0 10px #80caff19,0 20px 50px #02091855}
+#pairing .cloudArt{width:100%;margin:0;display:block}
+#manualPair{margin:3vh 0;display:grid;justify-items:start}
+#manualPair span{font-size:clamp(.95rem,1.3vw,1.35rem);color:#9eb4d5;font-weight:500}
+#pairingAddress{font-size:clamp(1.62rem,2.7vw,2.9rem);color:#b7deff;letter-spacing:-.025em;line-height:1.35;margin:0 0 2vh;overflow-wrap:anywhere}
+#pairingCode{font:700 clamp(2rem,3.8vw,4.15rem)/1.25 Consolas,monospace;white-space:pre;letter-spacing:.035em;user-select:all}
+#pairPrivacy{font-size:clamp(.9rem,1.24vw,1.22rem);margin-top:2.4vh}
 .qr{background:white;overflow:hidden;border-radius:22px;width:min(330px,65vw);margin:0 auto}
 .qr svg{width:100%;height:auto;display:block}
-#pairingCode{display:block;letter-spacing:.12em;font:600 clamp(1.25rem,2.2vw,2rem)/1.5 Consolas,monospace;user-select:all;overflow-wrap:anywhere}
 #dashboard{padding:50px 0 90px}
 #dashboard>h1{margin-bottom:36px}
 .notice,.error{display:flex;align-items:center;gap:14px;padding:14px 18px;margin-bottom:24px;color:#e4eafa;background:#16243a;border:1px solid #8acaff24;border-radius:16px;font-size:.96rem}
@@ -156,9 +167,14 @@ dialog[open]{animation:appear .2s var(--ease)}
   .hero{min-height:268px}
   .hero .cloudArt{width:44%;right:-2%}
   .heroMain{width:65%}
-  .gate.tv{grid-template-columns:1fr;text-align:center;gap:32px}
-  .tv .cloudArt{display:none}
-  .tv button{margin:auto;margin-top:20px}
+  .gate.tv{grid-template-columns:minmax(0,1fr);text-align:center;gap:26px;justify-items:center}
+  .tv .pairActions{justify-content:center}
+  .tv #gateText{margin-inline:auto}
+  #manualPair{justify-items:center}
+  #pairing{width:min(80%,330px);grid-row:1}
+  #pairing:has(.cloudArt){display:none}
+  #pairingCode{font-size:clamp(1.55rem,8.4vw,2.3rem)}
+  #pairingAddress{font-size:clamp(1.2rem,5.6vw,1.7rem)}
   .notice{flex-wrap:wrap;gap:8px}
   .notice .link{margin-left:0}
   #activity{margin-top:22px}

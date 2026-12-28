@@ -1,19 +1,22 @@
-## CloudSave 0.2.0 Beta 3 · PS5 14.42
+## CloudSave 0.2.0 Beta 4 · Mídia e pareamento na TV
 
-A beta 3 usa a [revisão do SDK que adicionou suporte ao firmware 14.42](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0). Simplificamos a inicialização do cliente e antecipamos a primeira notificação para antes do acesso à pasta de dados. A causa da falha da beta 2 ainda precisa de confirmação no console.
+**Comece com [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.4/CloudSave.elf).** Este arquivo inicia o serviço e tenta registrar um ícone próprio na aba Mídia do PS5. A tela exibe o QR, o endereço e o código de acesso em três grupos de quatro caracteres.
 
-### Como testar a abertura da porta 7079
+1. Encerre a beta anterior e feche os jogos. Execute o novo CloudSave.elf. Não apague os dados.
+2. Abra **Mídia → CloudSave**. Selecione **Configurar nesta tela** ou escaneie o QR com o celular na mesma rede.
+3. Se perder a notificação ou não encontrar o ícone, abra `http://IP-DO-PS5:7079/` e toque em **Mostrar código no PS5**. O código aparece na TV. Espere 30 segundos entre pedidos.
+4. Em `http://IP-DO-PS5:7079/health`, confira a versão `0.2.0-beta.4` e o campo `media`. O valor `REGISTERED` indica que o sistema aceitou o registro. `PRESENT` indica que os arquivos e o recibo da instalação anterior estão presentes. Se aparecer `ERROR`, anote o valor de `mediaError`.
 
-1. Feche os jogos e qualquer versão anterior do CloudSave. Mantenha a pasta de dados e ative as notificações.
-2. Execute [CloudSaveCheck.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.3/CloudSaveCheck.elf). Esse teste opcional deve mostrar `CloudSave Check 3 OK` e encerrar. Ele não abre portas nem acessa saves.
-3. Execute o aplicativo [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.3/CloudSave.elf). A primeira notificação esperada é `CloudSave beta 3 - Starting / Iniciando`.
-4. No celular conectado à mesma rede, abra `http://IP-DO-PS5:7079/health`. Se aparecer `READY`, acesse `http://IP-DO-PS5:7079/` e digite o código de 12 caracteres da segunda notificação.
-5. Em caso de falha, informe quais notificações apareceram e a última etapa de `/data/CloudSave/startup.log`, se existir. Mantenha privados os códigos, o QR, a URL de pareamento e o arquivo de estado.
+O ícone abre a interface do serviço em execução. Depois de reiniciar o PS5, carregue o ELF novamente. A tela pode ser fechada durante o monitoramento.
 
-O ZIP **PS5** inclui os dois ELFs. O ZIP **Fontes** contém o código e os testes. O arquivo **SHA256SUMS** permite conferir os quatro downloads.
+### Outros arquivos
+
+- **CloudSaveService.elf** inicia o serviço sem instalar o ícone. Use como alternativa se o principal não iniciar. Execute uma versão por vez.
+- **CloudSaveCheck.elf** apenas mostra uma notificação de diagnóstico e encerra.
+- O ZIP **PS5** inclui os três arquivos e os guias. **Fontes** inclui o código e os testes. Confira os downloads em **SHA256SUMS**.
 
 ### Validação
 
-A estrutura dos dois executáveis foi verificada. Os testes locais passaram para HTTP, falhas de inicialização, idiomas, QR, criação de ZIPs e envio simulado aos dois provedores. O teste de notificação só confirma que o programa de diagnóstico executou. O cliente completo em hardware e os envios a contas reais ainda precisam de validação. Preserve uma cópia independente dos saves.
+Passaram os testes locais do servidor, das notificações simuladas, do registro simulado e dos QR codes em 720p e 1080p nos três idiomas. O registro e a abertura em Mídia no firmware 14.42 ainda precisam de confirmação no PS5, assim como os envios a contas reais. Mantenha uma cópia independente dos saves. Não compartilhe códigos, QR ou arquivos de estado.
 
-[Guia em português](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.3/README.md) · [English](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.3/docs/EN.md) · [Español](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.3/docs/ES.md)
+[Português](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.4/README.md) · [English](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.4/docs/EN.md) · [Español](https://github.com/brunosmoraes/PS5-Cloudsave/blob/v0.2.0-beta.4/docs/ES.md)

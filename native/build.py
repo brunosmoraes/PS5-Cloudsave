@@ -64,7 +64,7 @@ def compile_one(src):
             "-isystem", str(sdk/"include/c++/v1")] if cpp else ["-std=gnu11"])
     opts += ["-isystem",str(sdk/"include")]
     obj = cache/("dfcd88c-"+src.name+".o")
-    if cpp or not obj.exists() or obj.stat().st_mtime < max(p.stat().st_mtime for p in [src,Path(__file__),Path("cs_tls.h")]):
+    if cpp or src.name=="media.c" or not obj.exists() or obj.stat().st_mtime < max(p.stat().st_mtime for p in [src,Path(__file__),Path("cs_tls.h")]):
         proc = subprocess.run(flags + opts + ["-c",str(src),"-o",str(obj)],capture_output=True)
         if proc.stderr: sys.stderr.buffer.write(proc.stderr)
         if proc.returncode: raise SystemExit("Error: "+str(src))
@@ -79,6 +79,14 @@ if "--deps" not in sys.argv:
     if ca.count("-----BEGIN CERTIFICATE-----") < 50: raise ValueError("Incomplete CA bundle")
     (cache/"ca.h").write_text('static const char roots[] = R"PEM('+ca+')PEM";\n',encoding="utf-8")
     subprocess.run([sys.executable,"../embed.py"],check=True)
+    with (cache/"media_assets.h").open("w", encoding="ascii",newline="\n") as assets:
+        for name,file in (("cs_param","param.json"),("cs_icon","icon0.png")):
+            path=Path("media")/file
+            data=path.read_bytes() if file.endswith(".png") else path.read_text(encoding="utf-8-sig").encode()
+            assets.write("static const unsigned char "+name+"[] = {\n")
+            for offset in range(0,len(data),32):
+                assets.write(",".join(map(str,data[offset:offset+32]))+",\n")
+            assets.write("};\n")
     sources += [Path("main.cpp"),Path("console.cpp"),Path("transport.cpp"), Path("../server.cpp")]
 with concurrent.futures.ThreadPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
     objects = list(pool.map(compile_one,sources))
@@ -90,9 +98,13 @@ link = [ld, "-m","elf_x86_64","-pie","-T", str(SDK/"ldscripts/elf_x86_64.x"),"--
     "-z","max-page-size=0x4000", "-mllvm","-emulated-tls","--hash-style=gnu","--gc-sections","-s",
     "-L"+str(lib),*objects, str(lib/"crt1.o"), "-lunwind", "-lc++abi", "-lc++", "-lc", "-lpthread",
     "-lkernel_sys", "-lSceLibcInternal", "-lSceNet", "-lSceSystemService",
-    "-lSceUserService", "-o", out]
-subprocess.run(link,check=True)
-print(out, Path(out).stat().st_size, hashlib.sha256(Path(out).read_bytes()).hexdigest())
+    "-lSceUserService"]
+def finish(name,additional):
+    subprocess.run(link+additional+["-o",name],check=True)
+    print(name,Path(name).stat().st_size,hashlib.sha256(Path(name).read_bytes()).hexdigest())
+# Service-only fallback has no installation API dependencies.
+finish("CloudSaveService.elf",[compile_one(Path("media_off.c"))])
+finish(out,[compile_one(Path("media.c")),"-lSceIpmi","-lSceAppInstUtil"])
 
 # Keep the minimal notification check independent of the web and cloud modules.
 probe="CloudSaveCheck.elf"

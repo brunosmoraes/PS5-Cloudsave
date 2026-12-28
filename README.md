@@ -1,13 +1,13 @@
 # PS5 CloudSave
 
-**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.3)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
+**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.4)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
 
 O CloudSave é um cliente independente de backup para PS5 com suporte a homebrew. O próprio console detecta o fechamento do jogo, espera os arquivos estabilizarem e envia os saves alterados para o **OneDrive ou Google Drive** escolhido para cada perfil.
 
 O painel funciona em português do Brasil, inglês e espanhol. Use o navegador do console, do celular ou do PC para configurar. Depois, pode fechar a página. Esta versão dispensa o Prospero Manager e o computador ligado.
 
 > [!WARNING]
-> **0.2.0-beta.3 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. A execução no firmware 14.42, a identificação de jogo fechado, o Google Drive e o OneDrive reais ainda precisam ser validados. Preserve uma cópia independente dos saves. A versão não faz restauração.
+> **0.2.0-beta.4 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. A execução no firmware 14.42, a identificação de jogo fechado, o Google Drive e o OneDrive reais ainda precisam ser validados. Preserve uma cópia independente dos saves. A versão não faz restauração.
 
 ![Perfis, provedor e histórico no painel web](docs/painel.png)
 
@@ -25,21 +25,36 @@ As imagens usam dados fictícios. Para conectar, use o código exibido pelo seu 
 
 </details>
 
-## Primeiro teste no PS5
+## Abrir em Mídia no PS5
 
-**Se a versão anterior não abriu**, comece pelo [CloudSaveCheck.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.3/CloudSaveCheck.elf). Ele deve mostrar `CloudSave Check 3 OK` e encerrar. Esse teste opcional não abre a porta 7079 e não acessa saves. Confira se as notificações do console estão habilitadas.
-
-1. Feche os jogos. Baixe o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.3/CloudSave.elf) e compare o SHA-256 com [o arquivo de verificação](dist/SHA256SUMS). Carregue o ELF pelo gerenciador de homebrew que você já utiliza.
-2. O CloudSave tenta abrir o QR na TV na primeira execução. Se o navegador não abrir, veja a notificação do PS5. Abra `http://IP-DO-PS5:7079` em um navegador da mesma rede e digite os 12 caracteres. O endereço `/tv` mostra o QR em uma sessão autorizada.
+1. Feche os jogos e encerre a versão anterior. Confira o [SHA-256](dist/SHA256SUMS) do [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.4/CloudSave.elf) e execute-o no console. Esse arquivo inicia o serviço e tenta registrar o ícone **CloudSave** na aba **Mídia**. Não apague a pasta de dados.
+2. Abra **Mídia → CloudSave** para ver o endereço e o código em três grupos de quatro caracteres. Escolha **Configurar nesta tela** ou escaneie o QR com o celular na mesma rede. Se perder a notificação, abra `http://IP-DO-PS5:7079/` e toque em **Mostrar código no PS5**. Aguarde 30 segundos entre pedidos.
 3. Selecione o perfil e faça primeiro um **teste de cópia local**. Escolha um jogo pequeno pelo ID, por exemplo um código PPSA ou CUSA. Aguarde o fechamento do jogo e a estabilização. Confira o histórico e o ZIP em `/data/CloudSave/local`. O teste local dispensa credenciais e fica fora da fila da nuvem.
 4. Para testar a nuvem, registre o aplicativo no provedor escolhido, vincule a conta do jogador e ative o envio para esse perfil. O monitoramento geral também precisa estar ligado.
 5. Abra o jogo, salve uma alteração e feche o jogo por completo. Verifique o histórico, baixe o ZIP da nuvem e confira o conteúdo. Repita sem gravar uma alteração e confirme que não surgiu uma segunda cópia.
 
 Quem atualiza da versão 0.1 deve conferir os vínculos e reativar o envio. Não execute duas versões do serviço ao mesmo tempo.
 
-## Se a porta 7079 não abrir
+### Papel do ícone e das outras versões
 
-Esta versão usa a [revisão do SDK para o firmware 14.42](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0). Ao carregar **CloudSave.elf**, procure a notificação inicial `CloudSave beta 3 - Starting / Iniciando` antes do acesso ao disco. Depois teste `http://IP-DO-PS5:7079/health` em uma rede privada, usando HTTP. A resposta contém a versão, a etapa e um número, sem códigos de acesso ou dados dos jogadores.
+O ícone abre uma tela local do PS5. Você pode fechá-la e continuar usando o serviço. Após reiniciar o console, execute o ELF novamente antes de abrir o ícone. A instalação automática do serviço na inicialização do PS5 não faz parte desta beta.
+
+- **CloudSaveService.elf** inicia o mesmo serviço sem instalar ou alterar o ícone. Use se o executável principal não iniciar ou se preferir não registrar o atalho. Para remover o atalho, use a opção de excluir em Mídia e passe a usar esta versão.
+- **CloudSaveCheck.elf** é um teste opcional que apenas solicita a notificação `CloudSave Check 4 OK` e fecha. Ele não inicia o servidor.
+
+## Diagnóstico de Mídia e da porta 7079
+
+Abra `http://IP-DO-PS5:7079/health`. A versão esperada é `0.2.0-beta.4`. Os campos `stage` e `media` são independentes. Se aparecer a versão anterior, encerre-a antes de carregar o novo ELF.
+
+| Valor de `media` | O que significa |
+| --- | --- |
+| `REGISTERED` | O sistema aceitou o registro do ícone. Confira a aba Mídia. |
+| `PRESENT` | Os arquivos do ícone e o registro de sucesso da execução anterior já existem. |
+| `PENDING` | A inicialização ainda está em andamento. Atualize após alguns segundos. |
+| `DISABLED` | O serviço iniciou sem registro do ícone ou encontrou uma falha anterior. |
+| `ERROR` | Anote o número de `mediaError` e use **Mostrar código no PS5** pelo celular. |
+
+Os [erros de registro](native/README.md) ficam separados do estado do serviço. O endereço de diagnóstico não divulga credenciais.
 
 | Etapa | Interpretação |
 | --- | --- |
@@ -93,6 +108,7 @@ python native/build.py
 python qa/archive_smoke.py
 python qa/service_smoke.py
 python qa/http_smoke.py
+python qa/media_smoke.py
 python qa/verify_elf.py
 python qa/web_smoke.py --qr
 python package_release.py

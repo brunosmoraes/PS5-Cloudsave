@@ -19,6 +19,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1] / "web"
 HOST = "http://cloudsave.test"
 KEY = "ABCDEFGH2345"
+CONSOLE = "http://127.0.0.1:7079"
+LAN = "http://192.168.123.222:7079"
 CSP = ("default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
        "form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
 WHEN = int(datetime.now(timezone.utc).timestamp())
@@ -80,15 +82,27 @@ def run(browser, screenshots, qr):
     page.on("pageerror", lambda exc: faults.append(str(exc)))
     data = sample()
     denied = False
+    pair_calls = []
+    notify_status, console_status, origin = 200, 200, LAN
 
     def route(request_route):
         req = request_route.request
         url = urlsplit(req.url)
         if KEY in req.url or KEY in req.headers.get("referer",""):
             faults.append("Pairing token present in URL or Referer")
-        if url.netloc != "cloudsave.test":
+        if url.netloc not in ("cloudsave.test","127.0.0.1:7079"):
             faults.append(f"External network request {url.netloc}")
             return request_route.abort()
+        if url.path.startswith("/pair/"):
+            pair_calls.append(url.path)
+            assert req.method=="POST" and not req.post_data
+            assert req.headers.get("x-cloudsave-pair")=="1"
+            assert not req.headers.get("x-cloudsave")
+            if url.path=="/pair/notify":
+                return request_route.fulfill(status=notify_status,json={"ok":notify_status==200})
+            assert url.netloc=="127.0.0.1:7079" and url.path=="/pair/console"
+            return request_route.fulfill(status=console_status,
+                                         json={"key":KEY,"origin":origin} if console_status==200 else {"error":"busy"})
         if url.path.startswith("/api/"):
             calls.append((req.method,url.path,req.post_data))
             if req.headers.get("x-cloudsave") != KEY:
@@ -135,8 +149,15 @@ def run(browser, screenshots, qr):
     verify_layout(page)
     if screenshots:
         page.screenshot(path=screenshots/"access-390.png",full_page=True)
-    page.locator("#signIn input").fill(KEY.lower())
-    page.locator("#signIn button").click()
+    for notify_status, expected in ((200,"notificação"),(429,"30 segundos"),(503,"Não foi possível")):
+        page.locator("#notifyBtn").click()
+        page.wait_for_function("s=>document.querySelector('#notifyFeedback').textContent.includes(s)",arg=expected)
+        assert KEY not in page.locator("body").inner_text()
+        assert not calls and not page.evaluate("sessionStorage.getItem('cloudsave.session')")
+    assert pair_calls==["/pair/notify"]*3
+    print("PASS: pairing notifications, rate limit, failure and no disclosure")
+    page.locator("#signIn input").fill("ABCD EFGH 2345".lower())
+    page.locator("#signIn button[type=submit]").click()
     page.locator("#dashboard").wait_for(state="visible")
     page.set_viewport_size({"width":1440,"height":960})
     page.reload()
@@ -207,7 +228,7 @@ def run(browser, screenshots, qr):
     data["profiles"][0].update(name="<svg onload=window.qaIssue=1>"+"Á"*80, games=12345)
     page.set_viewport_size({"width":320,"height":660})
     page.goto(HOST+"/#"+KEY)
-    page.reload()
+    page.locator("#dashboard").wait_for(state="visible")
     page.get_by_text("Á"*20).first.wait_for(state="attached")
     assert not page.evaluate("window.qaIssue"), "Profile name rendered as markup"
     verify_layout(page)
@@ -225,18 +246,68 @@ def run(browser, screenshots, qr):
     denied = False
     assert not faults, faults
     print("PASS: local assets, pairing, 4 viewports, long names, markup, empty profiles")
-    if qr or screenshots:
-        data.update(sample())
-        page.set_viewport_size({"width":1920,"height":1080})
-        page.goto(HOST+"/tv#"+KEY)
-        page.wait_for_timeout(350)
-        raw = page.screenshot()
-        if screenshots:
-            (screenshots/"tv-1920.png").write_bytes(raw)
-        if qr:
-            decode(raw,HOST+"/#"+KEY)
-        assert not faults, faults
-        print("PASS: TV at 1920x1080", "QR decoded" if qr else "screenshot")
+    data.update(sample())
+    page.set_viewport_size({"width":1280,"height":720})
+    denied = True
+    page.goto(HOST+"/tv#"+KEY)
+    page.locator("#signIn").wait_for(state="visible")
+    assert not page.locator("#pairingQR").count()
+    denied=False
+    count=len(calls)
+    page.goto(HOST+"/tv#"+KEY)
+    page.locator("#pairingQR").wait_for(state="visible")
+    if qr:
+        decode(page.screenshot(),HOST+"/#"+KEY)
+    page.reload()
+    page.locator("#pairingQR").wait_for(state="visible")
+    assert len(calls)==count+2 and all(path=="/api/status" for _,path,_ in calls[count:])
+    assert page.evaluate("location.hash")=="" and "/pair/console" not in pair_calls
+    print("PASS: remote TV validates status, rejects expired session and revalidates on reload")
+    count=len(calls)
+    page.goto(CONSOLE+"/tv#WRONGKEY1234")
+    page.locator("#pairingQR").wait_for(state="visible")
+    assert page.evaluate("location.href")==CONSOLE+"/tv"
+    assert not page.evaluate("sessionStorage.getItem('cloudsave.session')")
+    assert pair_calls[-1]=="/pair/console" and len(calls)==count
+    for language in ("en","es","pt-BR"):
+        page.locator("#language").select_option(language)
+        page.locator("#pairingQR").wait_for(state="visible")
+        for w,h in ((1280,720),(1920,1080)):
+            page.set_viewport_size({"width":w,"height":h})
+            verify_layout(page)
+            assert page.evaluate("document.documentElement.scrollHeight")<=h+1
+            assert page.locator("#pairingAddress").inner_text()==origin
+            assert page.locator("#pairingCode").inner_text()=="ABCD EFGH 2345"
+            raw=page.screenshot()
+            if qr:
+                decode(raw,LAN+"/#"+KEY)
+            if screenshots and language=="pt-BR":
+                (screenshots/f"tv-{w}.png").write_bytes(raw)
+    print("PASS: local TV, grouped code, PT/EN/ES at 720p and 1080p", "QR decoded" if qr else "")
+    for origin in ("","http://127.0.0.1:7079","https://public.invalid"):
+        page.reload()
+        page.locator("#retryPair").wait_for(state="visible")
+        assert page.locator("#pairingCode").inner_text()=="ABCD EFGH 2345"
+        assert not page.locator("#pairingQR").count()
+    origin=LAN
+    page.locator("#retryPair").click()
+    page.locator("#pairingQR").wait_for(state="visible")
+    console_status=503
+    page.reload()
+    page.locator("#gateButton").wait_for(state="visible")
+    assert not page.locator("#pairingCode").count()
+    console_status=200
+    origin=""
+    page.locator("#gateButton").click()
+    page.locator("#retryPair").wait_for(state="visible")
+    page.locator("#gateButton").click()
+    page.locator("#dashboard").wait_for(state="visible")
+    assert page.evaluate("location.href")==CONSOLE+"/"
+    assert KEY not in page.locator("body").inner_text()
+    page.reload()
+    page.locator("#dashboard").wait_for(state="visible")
+    assert not faults,faults
+    print("PASS: no LAN, invalid origins, retry, local setup and dashboard reload")
     page.close()
 
 

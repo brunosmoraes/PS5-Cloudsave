@@ -9,6 +9,15 @@ int lastAppId() noexcept{return 0;}
 std::string displayName(const std::string &id){return id;}
 }
 extern "C" void cs_stage(const char *,int){}
+static bool failNotification=false;
+extern "C" int cs_notify_code(const char *key){
+    assert(std::string(key)=="ABCDEFGH2345");
+    return failNotification?-1:0;
+}
+extern "C" void cs_phone_origin(char *address,size_t size){
+    snprintf(address,size,"http://192.168.2.5:7079");
+}
+extern "C" int cs_media_status(){return 0;}
 extern "C" int cs_request(const char*,const char*,const char*,const void*,size_t,char*,size_t){return -1;}
 extern "C" int cs_request_location(const char*,const char*,const char*,const void*,size_t,char*,size_t,char*,size_t){return -1;}
 int main(){
@@ -31,6 +40,8 @@ int main(){
     // The parent test requests one mode per connection.
     string mode;
     while(getline(cin,mode)){
+        failNotification=mode=="no_notification";
+        if(failNotification)runtime.nextNotification={};
         runtime.token=mode=="pair"?"":"ABCDEFGH2345";
         runtime.svc.reset();
         if(mode=="storage"){
@@ -52,6 +63,8 @@ int main(){
         len=sizeof peer;
         auto c=accept(listener,reinterpret_cast<sockaddr*>(&peer),&len);
         assert(c!=badFd);
+        if(mode=="remote")peer.sin_addr.s_addr=htonl(0xc0a80209);
+        if(mode=="other_loopback")peer.sin_addr.s_addr=htonl(0x7f000002);
         handlePeer(c,runtime,peer);
     }
     closeFd(listener);

@@ -63,7 +63,7 @@ function notice(code){
     offline:t('PS5 offline. Abra o CloudSave no console.','PS5 offline. Open CloudSave on your console.','PS5 sin conexión. Abre CloudSave en la consola.'),
     saved:t('Ajustes salvos.','Settings saved.','Ajustes guardados.')
   };
-  return Object.hasOwn(messages,code)?messages[code]:t('Não foi possível concluir a operação.','Couldn’t complete the request.','No se pudo completar la operación.');
+  return Object.prototype.hasOwnProperty.call(messages,code)?messages[code]:t('Não foi possível concluir a operação.','Couldn’t complete the request.','No se pudo completar la operación.');
 }
 const providers={onedrive:'OneDrive',google:'Google Drive'};
 const choicesByProfile=new Map();
@@ -78,15 +78,16 @@ function linkTitle(service){return t('Vincular ','Link ','Vincular ')+providers[
 
 translate();
 const tokenKey = 'cloudsave.session';
-const isTV = location.pathname.replace(/\/$/, '') === '/tv';
+const isTV = () => location.pathname.replace(/\/$/, '') === '/tv';
+const localTV = () => isTV() && location.hostname === '127.0.0.1';
 const tokenFormat = /^[A-Z0-9]{12}$/;
-let key = location.hash.slice(1).toUpperCase();
+let key = localTV() ? '' : location.hash.slice(1).toUpperCase();
 let state, selected, pending = false, showingAll = false, currentRequest = 0;
 let expiresTimer, toastTimer, refreshTimer, linkFor;
 if (location.hash) history.replaceState(null, '', location.pathname);
 try {
-  if (!key && !isTV) key = sessionStorage.getItem(tokenKey) || '';
-  if (tokenFormat.test(key)) sessionStorage.setItem(tokenKey, key);
+  if (!key && !localTV()) key = sessionStorage.getItem(tokenKey) || '';
+  if (!isTV() && tokenFormat.test(key)) sessionStorage.setItem(tokenKey, key);
 } catch { /* Armazenamento privado indisponível. */ }
 
 function node(tag, text, className) {
@@ -138,6 +139,53 @@ function gate(title, subtitle, action, onClick) {
   $('gateButton').textContent = action;
   $('gateButton').onclick = onClick;
 }
+function clearTV(){
+  $('gate').classList.remove('tv');
+  for (const id of ['pairing','manualPair','pairPrivacy','retryPair']) {
+    $(id).hidden=true;
+    $(id).replaceChildren();
+  }
+  $('gateButton').onclick=null;
+}
+async function pairRequest(endpoint) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+  try {
+    const response=await fetch('/pair/'+endpoint,{
+      method:'POST',headers:{'X-CloudSave-Pair':'1'},cache:'no-store',redirect:'error',
+      referrerPolicy:'no-referrer',credentials:'omit',signal:controller.signal
+    });
+    if(response.status===429) return {limited:true};
+    if(response.status!==200) throw new Error();
+    const data=await response.json();
+    if(endpoint==='notify') return {ok:data.ok===true};
+    if(typeof data.key!=='string'||!tokenFormat.test(data.key)||typeof data.origin!=='string')throw new Error();
+    return {key:data.key,origin:data.origin};
+  } finally {clearTimeout(timer);}
+}
+function notificationControls(form) {
+  const feedback=node('p');
+  feedback.id='notifyFeedback';
+  feedback.setAttribute('role','status');
+  feedback.hidden=true;
+  const request=button(t('Mostrar código no PS5','Show code on PS5','Mostrar código en la PS5'),'secondary',async()=>{
+    request.disabled=true;
+    feedback.hidden=false;
+    feedback.textContent=t('Enviando solicitação…','Requesting code…','Solicitando código…');
+    try {
+      const result=await pairRequest('notify');
+      if (result.limited) {
+        feedback.textContent=t('Aguarde 30 segundos entre pedidos.','Wait 30 seconds between requests.','Espera 30 segundos entre solicitudes.');
+      } else if(result.ok) {
+        feedback.textContent=t('Veja o código na notificação do PS5.','Check the PS5 notification for your code.','Busca el código en la notificación de la PS5.');
+      } else throw new Error();
+    } catch {
+      feedback.textContent=t('Não foi possível exibir o código. Confira o PS5 e tente novamente.','Couldn’t show the code. Check your PS5 and try again.','No se pudo mostrar el código. Revisa la PS5 y vuelve a intentarlo.');
+    } finally {request.disabled=false;}
+  });
+  request.id='notifyBtn';
+  form.append(request,feedback);
+}
 function enter(message) {
   ++currentRequest;
   $('refreshBtn').disabled = false;
@@ -146,9 +194,7 @@ function enter(message) {
   clearTimeout(refreshTimer);
   try { sessionStorage.removeItem(tokenKey); } catch {}
   if (sheet.open) sheet.close();
-  $('gate').classList.remove('tv');
-  $('pairing').hidden = true;
-  $('pairing').replaceChildren();
+  clearTV();
   gate(t("Conecte seu celular","Connect your phone","Conecta tu móvil"), message || t('Escaneie o QR Code da TV ou digite o código. Use uma rede confiável. Este acesso permite gerenciar todos os perfis.','Scan the TV QR code or enter the code. Use a trusted network. This gives access to all profiles.','Escanea el QR del televisor o introduce el código. Usa una red de confianza. Podrás gestionar todos los perfiles.'));
   if ($('signIn')) return;
   const form = node('form'), input = node('input');
@@ -164,7 +210,10 @@ function enter(message) {
     input.value = input.value.toUpperCase().replace(/[\s-]/g, '');
     input.setCustomValidity('');
   });
-  form.append(input, node('button',t("Conectar","Connect","Conectar"),'primary'));
+  const connect=node('button',t("Conectar","Connect","Conectar"),'primary');
+  connect.type='submit';
+  form.append(input,connect);
+  notificationControls(form);
   form.onsubmit = event => {
     event.preventDefault();
     if (!tokenFormat.test(input.value)) {
@@ -173,29 +222,86 @@ function enter(message) {
       return;
     }
     key = input.value;
-    try { sessionStorage.setItem(tokenKey,key); } catch {}
+    if(!isTV()) try {sessionStorage.setItem(tokenKey,key);} catch {}
     input.value = '';
     form.remove();
     start();
   };
   $('gateTitle').parentNode.append(form);
 }
-function start() {
-  if (!tokenFormat.test(key)) return enter();
-  if (isTV) {
-    $('gate').classList.add('tv');
-    const url = location.origin + '/#' + key;
-    gate(t("Continue no celular","Continue on your phone","Continúa en tu móvil"), t("Na mesma rede do PS5, escaneie o QR Code ou acesse ","On the PS5 network, scan the QR code or visit ","En la misma red que la PS5, escanea el QR o visita ") + location.origin + t(" e digite o código. Use uma rede confiável. O código dá acesso a todos os perfis."," and enter the code. Use a trusted network. The code gives access to all profiles."," e introduce el código. Usa una red de confianza. El código da acceso a todos los perfiles."), t("Configurar nesta tela","Set up on this screen","Configurar en esta pantalla"), () => location.replace(url));
-    $('pairing').hidden = false;
-    const code = node('strong',key);
-    code.id = 'pairingCode';
-    const image = node('div', null, 'qr');
-    $('pairing').replaceChildren();
-    if (qr(image,url)) $('pairing').append(image);
-    $('pairing').append(node('p',t("Código de acesso","Access code","Código de acceso")),code);
-    $('gateButton').focus({preventScroll:true});
-    return;
+function lanOrigin(origin) {
+  const match=/^http:\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):7079$/.exec(origin);
+  if(!match)return '';
+  const parts=match[1].split('.').map(Number);
+  if(parts.some(n=>n>255)||parts.join('.')!==match[1])return '';
+  const [a,b]=parts;
+  return a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168) ? origin : '';
+}
+function showTV(origin){
+  const panel=$('manualPair'), display=$('pairing'), image=node('div',null,'qr');
+  image.id='pairingQR';
+  let hasQR=false;
+  if(origin)try{hasQR=qr(image,origin+'/#'+key);}catch{/* Manual entry still works. */}
+  $('gate').classList.add('tv');
+  const intro=hasQR
+    ?t('Na mesma rede do PS5, escaneie o QR Code ou use o endereço e o código abaixo.','On the same network as your PS5, scan the QR code or use the address and code below.','En la misma red que la PS5, escanea el QR o usa la dirección y el código de abajo.')
+    :origin?t('No celular, abra o endereço abaixo e digite o código.','On your phone, open this address and enter the code.','Abre esta dirección en tu móvil e introduce el código.')
+      :t('Conecte o PS5 e o celular à mesma rede. Tente novamente para ver o endereço e o QR Code.','Connect your PS5 and phone to the same network. Try again to see the address and QR code.','Conecta la PS5 y tu móvil a la misma red. Vuelve a intentarlo para ver la dirección y el QR.');
+  gate(t('Continue no celular','Continue on your phone','Continúa en tu móvil'),intro,
+    t('Configurar nesta tela','Set up on this screen','Configurar en esta pantalla'),()=>{
+      clearTV();
+      history.replaceState(null,'','/');
+      try{sessionStorage.setItem(tokenKey,key);}catch{}
+      start();
+    });
+  panel.hidden=display.hidden=$('pairPrivacy').hidden=false;
+  if(origin) {
+    const address=node('strong',origin);
+    address.id='pairingAddress';
+    panel.append(node('span',t('Endereço','Address','Dirección')),address);
+  } else {
+    $('retryPair').hidden=false;
+    $('retryPair').textContent=t('Tentar novamente','Try again','Reintentar');
+    $('retryPair').onclick=start;
   }
+  const code=node('strong',key.match(/.{4}/g).join(' '));
+  code.id='pairingCode';
+  panel.append(node('span',t('Código de acesso','Access code','Código de acceso')),code);
+  $('pairPrivacy').textContent=t('Este código dá acesso a todos os perfis. Mantenha-o privado.','This code gives access to every profile. Keep it private.','Este código da acceso a todos los perfiles. Mantenlo en privado.');
+  if(hasQR) display.append(image);
+  else display.append($('gate').querySelector('.cloudArt').cloneNode(true));
+  $('gateButton').focus({preventScroll:true});
+}
+async function loadTV() {
+  clearTV();
+  const request=++currentRequest;
+  gate(t('Conectando…','Connecting…','Conectando…'),t('Preparando o pareamento.','Preparing to pair.','Preparando la vinculación.'));
+  try {
+    if (localTV()) {
+      const data=await pairRequest('console');
+      if(request!==currentRequest)return;
+      if(!data.key) throw new Error();
+      key=data.key;
+      showTV(lanOrigin(data.origin));
+    } else {
+      const result=await api('status');
+      if(request!==currentRequest)return;
+      if(!result.console||!Array.isArray(result.profiles))throw new Error();
+      try{sessionStorage.setItem(tokenKey,key);}catch{}
+      showTV(location.origin);
+    }
+  } catch {
+    if(request!==currentRequest)return;
+    clearTV();
+    gate(t('Pareamento indisponível','Pairing unavailable','Vinculación no disponible'),
+      t('Confira se o CloudSave está ativo no PS5.','Check that CloudSave is running on your PS5.','Comprueba que CloudSave está activo en la PS5.'),
+      t('Tentar novamente','Try again','Reintentar'),start);
+  }
+}
+function start() {
+  if (localTV()) return loadTV();
+  if (!tokenFormat.test(key)) return enter();
+  if (isTV()) return loadTV();
   gate(t("Conectando…","Connecting…","Conectando…"), t("Buscando os perfis do console.","Loading console profiles.","Buscando los perfiles de la consola."));
   refresh();
 }
@@ -566,8 +672,17 @@ function link(result,p,provider){
   expiresTimer=setInterval(tick,1000);
   tick();
 }
+// Scanning another QR in a tab that is already open may only change its hash.
+window.addEventListener('hashchange',()=>{
+  if (!location.hash) return;
+  if (!localTV() && tokenFormat.test(location.hash.slice(1).toUpperCase())) {
+    location.reload();
+  } else history.replaceState(null,'',location.pathname);
+});
 document.addEventListener('visibilitychange',()=>{
-  if (!document.hidden && state && key) refresh();
+  if (document.hidden) return;
+  if (isTV() && (localTV() || key)) start();
+  else if (state && key) refresh();
 });
 document.addEventListener('pointerdown',()=>document.body.classList.remove('keyboard'));
 document.addEventListener('keydown',event=>{

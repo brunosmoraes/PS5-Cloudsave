@@ -1,0 +1,22 @@
+{
+  "titleId": "CSAV07079",
+  "contentId": "IV9999-CSAV07079_00-CLOUDSAVEPS50001",
+  "contentVersion": "01.000.000",
+  "masterVersion": "01.00",
+  "applicationCategoryType": 65536,
+  "applicationDrmType": "free",
+  "contentBadgeType": 2,
+  "attribute": 0,
+  "attribute2": 0,
+  "attribute3": 0,
+  "ageLevel": { "default": 0 },
+  "deeplinkUri": "http://127.0.0.1:7079/tv",
+  "localizedParameters": {
+    "defaultLanguage": "en-US",
+    "en-US": { "titleName": "CloudSave" },
+    "pt-BR": { "titleName": "CloudSave" },
+    "pt-PT": { "titleName": "CloudSave" },
+    "es-ES": { "titleName": "CloudSave" },
+    "es-419": { "titleName": "CloudSave" }
+  }
+}

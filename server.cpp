@@ -7,7 +7,11 @@
 #include <sstream>
 #include <cerrno>
 #include <cstring>
+#include <chrono>
 extern "C" void cs_ready(const char*,bool);
+extern "C" int cs_notify_code(const char*);
+extern "C" void cs_phone_origin(char*,size_t);
+extern "C" int cs_media_status();
 extern "C" void cs_stage(const char*,int);
 extern "C" bool cs_pair(char*);
 extern "C" int sceUserServiceInitialize(void*);
@@ -17,13 +21,18 @@ struct Runtime {
     string token;
     string stage="LISTEN";
     int error=0;
+    // Only the single HTTP accept loop writes this deadline.
+    chrono::steady_clock::time_point nextNotification{};
     void mark(const char *where,int code=0){
         stage=where;
         error=code;
         cs_stage(where,code);
     }
     J health() const {
-        return {{"app","CloudSave"},{"version","0.2.0-beta.3"},{"stage",stage},{"code",error}};
+        const int media=cs_media_status();
+        return {{"app","CloudSave"},{"version","0.2.0-beta.4"},{"stage",stage},{"code",error},
+                {"media",media==0?"REGISTERED":media==1?"PRESENT":media==2?"PENDING":media==3?"DISABLED":"ERROR"},
+                {"mediaError",media>=0 && media<=3?0:media}};
     }
 };
 bool sendAll(Socket fd,string_view bytes){
@@ -42,7 +51,7 @@ void respond(Socket fd,int status,const string &type,string_view content){
         to_string(content.size())+"\r\n\r\n";
     if(sendAll(fd,header)) sendAll(fd,content);
 }
-void handle(Socket fd,Runtime &runtime,const string &host){
+void handle(Socket fd,Runtime &runtime,const string &host,const sockaddr_in &peer){
     timeout(fd);
     const string &token=runtime.token;
     string input;
@@ -76,6 +85,30 @@ void handle(Socket fd,Runtime &runtime,const string &host){
     if(method=="GET" && path=="/health")return respond(fd,200,"application/json",runtime.health().dump());
     if(token.empty()){
         return respond(fd,503,"application/json",runtime.health().dump());
+    }
+    if(path=="/pair/console" || path=="/pair/notify"){
+        // No simple cross-site requests, proxied origins or CORS preflights.
+        require(method=="POST" && fields["origin"]=="http://"+host &&
+                fields["x-cloudsave-pair"]=="1" && !fields.contains("forwarded") &&
+                (!fields.contains("sec-fetch-site") || fields["sec-fetch-site"]=="same-origin"),
+                "bad_request",403);
+        for(const auto &[name,value]:fields)
+            require(!name.starts_with("x-forwarded-"),"bad_request",403);
+        require(!fields.contains("content-length") || fields["content-length"]=="0","bad_request");
+        if(path=="/pair/console"){
+            // Both ends of this accepted socket must be 127.0.0.1.
+            // host was obtained with getsockname(), never from request headers.
+            require(peer.sin_family==AF_INET && ntohl(peer.sin_addr.s_addr)==0x7f000001 &&
+                    host.starts_with("127.0.0.1:"),"bad_request",403);
+            char origin[64]{};
+            cs_phone_origin(origin,sizeof origin);
+            return respond(fd,200,"application/json",J{{"key",token},{"origin",origin}}.dump());
+        }
+        const auto now=chrono::steady_clock::now();
+        require(now>=runtime.nextNotification,"wait",429);
+        runtime.nextNotification=now+chrono::seconds(30);
+        require(cs_notify_code(token.c_str())==0,"notification",503);
+        return respond(fd,200,"application/json",R"({"ok":true})");
     }
     if(method=="GET"){
         if(path=="/"||path=="/tv"||path=="/tv/")return respond(fd,200,"text/html",index_html);
@@ -112,7 +145,7 @@ void handle(Socket fd,Runtime &runtime,const string &host){
 void handlePeer(Socket client,Runtime &runtime,const sockaddr_in &peer){
     try{
         const auto host=localHost(client);
-        if(privateAddress(peer.sin_addr) && !host.empty())handle(client,runtime,host);
+        if(privateAddress(peer.sin_addr) && !host.empty())handle(client,runtime,host,peer);
     }catch(const ApiError &e){respond(client,e.code,"application/json",J{{"error",e.message}}.dump());}
     catch(...){respond(client,502,"application/json",R"({"error":"error"})");}
     closeFd(client);

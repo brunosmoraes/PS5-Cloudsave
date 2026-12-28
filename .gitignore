@@ -2,6 +2,7 @@
 /assets.h
 /native/CloudSave.elf
 /native/CloudSaveCheck.elf
+/native/CloudSaveService.elf
 /native/.cache/
 /qa/.deps/
 /qa/screenshots/

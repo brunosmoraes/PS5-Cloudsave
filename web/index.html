@@ -74,14 +74,16 @@
     <section class="gate" id="gate">
       <div>
         <svg class="cloudArt"><use href="#cloud"/></svg>
-        <h1 id="gateTitle">Conectando…</h1>
+        <h1 id="gateTitle">CloudSave</h1>
         <p id="gateText" role="status"></p>
-        <button id="gateButton" class="primary" hidden>Configurar aqui</button>
+        <div id="manualPair" hidden></div>
+        <div class="pairActions">
+          <button id="gateButton" class="primary" hidden></button>
+          <button id="retryPair" class="secondary" hidden></button>
+        </div>
+        <p id="pairPrivacy" hidden></p>
       </div>
-      <div id="pairing" hidden>
-        <div class="qr" id="pairingQR"></div>
-        <p>Escaneie com a câmera do celular</p>
-      </div>
+      <div id="pairing" hidden></div>
     </section>
     <section id="dashboard" hidden>
       <h1>Meus saves</h1>

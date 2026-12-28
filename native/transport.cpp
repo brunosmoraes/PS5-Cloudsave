@@ -239,7 +239,7 @@ extern "C" int cs_request_location(const char *method,const char *url,const char
         auto c=make_unique<Connection>();
         c->open(host);
         string head=verb+" "+uri.substr(slash)+" HTTP/1.1\r\nHost: "+host+
-            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.2-beta.3\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
+            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.2-beta.4\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
         if(verb!="GET") head+="Content-Length: "+to_string(size)+"\r\n";
         head+="\r\n";
         c->write(head.data(),head.size());

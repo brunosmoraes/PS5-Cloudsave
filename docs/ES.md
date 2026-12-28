@@ -1,15 +1,15 @@
 # PS5 CloudSave · Versión de prueba
 
-[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.3](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.3)
+[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.4](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.4)
 
 CloudSave funciona en la consola. Cada perfil puede elegir OneDrive o Google Drive. El panel detecta el idioma del navegador y recuerda tu selección de español, portugués de Brasil o inglés.
 
 > **Experimental.** La compilación y las pruebas simuladas se realizaron en un entorno local. Falta confirmar la ejecución con el firmware 14.42 y los envíos a cuentas reales. Conserva una copia independiente. Esta versión no restaura partidas.
 
-Si la versión anterior no arrancó, activa las notificaciones y ejecuta primero **CloudSaveCheck.elf**. Debería mostrar `CloudSave Check 3 OK` y cerrarse. La prueba opcional no abre el puerto 7079 ni accede a las partidas. Ejecuta **CloudSave.elf** por separado para abrir el panel.
+**Empieza con CloudSave.elf.** Inicia el servicio y solicita el registro de CloudSave en **Multimedia**. Tras reiniciar la consola, vuelve a ejecutar el servicio antes de abrir el icono. CloudSaveService.elf omite el registro. CloudSaveCheck.elf solo prueba las notificaciones.
 
-1. Cierra los juegos, comprueba el [SHA-256](../dist/SHA256SUMS) y abre CloudSave.elf con tu gestor de homebrew.
-2. Escanea el QR de la televisión o abre `http://IP-DE-LA-PS5:7079` en la misma red privada e introduce el código de 12 caracteres de la notificación. Permite administrar todos los perfiles y cambia al reiniciar el servicio.
+1. Cierra los juegos y cualquier versión anterior del servicio. Comprueba el [SHA-256](../dist/SHA256SUMS) y ejecuta CloudSave.elf con tu gestor de homebrew.
+2. Abre **Multimedia → CloudSave**. Elige **Configurar en esta pantalla** o escanea el QR del televisor. También puedes abrir `http://IP-DE-LA-PS5:7079/` en la misma red privada y pulsar **Mostrar código en la PS5**. Introduce los tres grupos de cuatro caracteres de la notificación. El código permite administrar todos los perfiles y cambia al reiniciar el servicio.
 3. Selecciona un perfil y prueba una copia local de un juego pequeño. Comprueba el ZIP en `/data/CloudSave/local`. La prueba local no requiere cuenta y queda fuera de la cola de envíos.
 4. Para probar la nube, configura un cliente OAuth del proveedor elegido, vincula la cuenta del jugador y activa los envíos. La activación registra el estado actual de las partidas como punto de partida.
 5. Modifica una partida y cierra el juego completamente. El servicio espera cinco segundos sin cambios antes de copiar. El intervalo se puede ajustar entre 1 y 120 segundos. Comprueba el ZIP en la nube y repite sin hacer cambios para verificar que no se duplique.
@@ -24,6 +24,6 @@ Para Google Drive, habilita la API de Drive, configura el consentimiento y regis
 
 Usa una red de confianza. El panel local utiliza HTTP sin cifrado. No expongas el puerto 7079 ni compartas `/data/CloudSave/state.json`. Las credenciales OAuth se almacenan sin cifrar en el disco. Los envíos a la nube usan HTTPS. Desvincular la cuenta conserva las copias y los ZIP pendientes.
 
-## Conexión rechazada
+## Diagnóstico
 
-Busca la notificación `CloudSave beta 3 - Starting / Iniciando` y abre `http://IP-DE-LA-PS5:7079/health`. Si aparece `READY`, vuelve a la página principal y vincula el dispositivo. Si no responde, revisa `/data/CloudSave/startup.log`. Comparte solo la etapa y el error numérico, nunca el código ni el archivo de estado.
+Abre `http://IP-DE-LA-PS5:7079/health` y comprueba la versión `0.2.0-beta.4`. El estado `READY` indica que el servicio está disponible. El campo `media` muestra `REGISTERED` tras registrar el icono o `PRESENT` si ya existía. Si aparece `ERROR`, indica solo el número de `mediaError`. Puedes volver a solicitar la notificación desde tu móvil cada 30 segundos. Si el programa no arranca, prueba CloudSaveService.elf por separado. No compartas el código, el QR ni el archivo de estado.

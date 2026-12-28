@@ -3,6 +3,7 @@ from pathlib import Path
 from struct import unpack_from
 from hashlib import sha256
 from sys import argv
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = Path(argv[1]) if len(argv)>1 else ROOT/"native"/"CloudSave.elf"
@@ -21,21 +22,46 @@ def verify_headers(data):
     for _,flags,off,addr,_,filesz,memsz,alignment in loads:
         assert off+filesz<=len(data) and filesz<=memsz
         assert alignment==16384 and off%alignment==addr%alignment
+    needed=[]
+    strings=None
     for segment in segments:
         if segment[0] != 2:
             continue
         for i in range(segment[2],segment[2]+segment[5],16):
             tag,value=unpack_from("<QQ",data,i)
             if not tag: break
+            if tag==1: needed.append(value)  # DT_NEEDED
+            if tag==5: strings=value         # DT_STRTAB
             if tag==27:  # DT_INIT_ARRAYSZ
                 assert value==0, "Unexpected global constructors before main"
+    # The SDK can include unused library names in its internal lookup tables.
+    # Verify actual dependencies using the ELF dynamic string table.
+    assert strings is not None
+    base=next(p[2]+strings-p[3] for p in loads if p[3]<=strings<p[3]+p[5])
+    return {data[base+n:data.index(b"\0",base+n)] for n in needed}
 
-verify_headers(data)
-assert b"CloudSave beta 3 - Starting / Iniciando" in data
+deps=verify_headers(data)
+service=binary.with_name("CloudSaveService.elf")
+service_data=service.read_bytes()
+service_deps=verify_headers(service_data)
+assert b"libSceAppInstUtil.sprx" in deps and b"libSceAppInstUtil.sprx" not in service_deps
+param=(ROOT/"native/media/param.json").read_text(encoding='utf-8-sig').encode()
+icon=(ROOT/"native/media/icon0.png").read_bytes()
+manifest=json.loads(param)
+assert manifest["titleId"]=="CSAV07079" and manifest["applicationCategoryType"]==65536
+assert manifest["deeplinkUri"]=="http://127.0.0.1:7079/tv"
+assert icon.startswith(b"\x89PNG\r\n\x1a\n") and unpack_from(">IIBB",icon,16)==(512,512,8,6)
+for marker in (param,icon,b"sceAppInstUtilAppInstallTitleDir",b"sceAppInstUtilInitialize"):
+    assert marker in data and marker not in service_data, "Media installer assets or APIs in wrong build"
+for app in (data,service_data):
+    assert b"CloudSave %s  %.4s %.4s %.4s" in app and b"http://127.0.0.1:7079/tv" in app
+    assert b"0.2.0-beta.4" in app
+    assert b"sceAppInstUtilAppInstallAll" not in app and b"sceAppInstUtilAppUnInstall" not in app
+print(service.name,len(service_data),sha256(service_data).hexdigest())
 probe=binary.with_name("CloudSaveCheck.elf")
 check=probe.read_bytes()
 verify_headers(check)
-for marker in (b"CloudSave Check 3 OK",b"sceKernelSendNotificationRequest"):
+for marker in (b"CloudSave Check 4 OK",b"sceKernelSendNotificationRequest"):
     assert marker in check, f"Missing startup check: {marker!r}"
 for marker in (b"/data/CloudSave", b"/user/home\x00", b"savedata_prospero", b"listen\x00", b"graph.microsoft.com", b"oauth2.googleapis.com"):
     assert marker not in check, f"Unexpected component in startup check: {marker!r}"
@@ -45,21 +71,21 @@ for path in (ROOT/"web").iterdir():
     if path.suffix not in {".html",".css",".js"}:
         continue
     content=path.read_text(encoding="utf-8-sig").encode()
-    assert content and content in data, f"Missing or stale asset: {path.name}"
+    assert content and content in data and content in service_data, f"Missing or stale asset: {path.name}"
 assert data.count(b"-----BEGIN CERTIFICATE-----")>50
 # Clang 21 may compare the 11-byte route as overlapping 8-byte immediates.
 status_compare = b"\x48\xb9/api/sta\x48\xbai/statusH3\x08H3P\x03"
 assert b"/api/status" in data or status_compare in data, "Check compiled status route"
 # The two overlapping four-byte comparisons cover the seven bytes of /health.
 assert b"/health" in data or b"/hea\xbfalth" in data, "Check compiled health route"
-for marker in (b"libSceNet.sprx",b"kern.rng_pseudo", b"0.2.0-beta.3",b"/data/CloudSave",
+for marker in (b"libSceNet.sprx",b"kern.rng_pseudo", b"0.2.0-beta.4",b"/data/CloudSave",
                b"Content-Security-Policy:",b"X-CloudSave",
                b"login.microsoftonline.com",b"graph.microsoft.com",
                b"oauth2.googleapis.com", b"www.googleapis.com",
                b"sceSystemServiceGetAppIdOfRunningBigApp", b"sceSystemServiceGetAppTitleId",
                b"sceUserServiceGetUserName",
                b"/user/home\x00", b"savedata_prospero"):
-    assert marker in data, f"Expected component absent: {marker!r}"
+    assert marker in data and marker in service_data, f"Expected component absent: {marker!r}"
 for obsolete in (b"libSceRandom.sprx",b"sceRandomGetRandomNumber",b"sceNetCtlGetInfo",b"127.0.0.1:7070",b"/api/saves/backups",b"/data/ProsperoMgr",b"saves/backup-config",b"Prospero Manager"):
     assert obsolete not in data, f"Unexpected external manager dependency: {obsolete!r}"
 print("PASS: x86-64 PIE, PS5 segments, current web assets, CA bundle, local saves, two providers")

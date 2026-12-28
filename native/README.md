@@ -7,22 +7,31 @@ python -m pip install certifi==2026.7.22
 python native/build.py
 ```
 
-O script baixa o [SDK ps5-payload-dev na revisão dfcd88c](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0), mbedTLS 3.6.8 e, no Windows x64, LLVM-MinGW 20250910. Ele verifica os arquivos por SHA-256 e usa apenas a pasta native/.cache para as dependências. O Windows precisa de cerca de 1 GB para os arquivos temporários. Em Linux, instale clang e ld.lld com suporte ao alvo x86_64-sie-ps5. O build foi conferido no Windows com Clang 21.1.1. Os arquivos gerados são `native/CloudSave.elf` e `native/CloudSaveCheck.elf`. Não há envio automático para o console.
+O script baixa o [SDK ps5-payload-dev na revisão dfcd88c](https://github.com/ps5-payload-dev/sdk/commit/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0), mbedTLS 3.6.8 e, no Windows x64, LLVM-MinGW 20250910. Ele verifica os arquivos por SHA-256 e usa apenas a pasta native/.cache para as dependências. O Windows precisa de cerca de 1 GB para os arquivos temporários. Em Linux, instale clang e ld.lld com suporte ao alvo x86_64-sie-ps5. O build foi conferido no Windows com Clang 21.1.1. O build gera três ELFs na pasta `native`. O serviço completo se chama `CloudSave.elf`. O arquivo `CloudSaveService.elf` dispensa a biblioteca de registro e `CloudSaveCheck.elf` testa apenas a notificação. O build não envia arquivos ao console.
 
 O SDK vem da [compilação do projeto no GitHub Actions](https://github.com/ps5-payload-dev/sdk/actions/runs/51266289783), via nightly.link. O script verifica os dois ZIPs por SHA-256. O artefato pode expirar. Para recompilar depois disso, preserve o ZIP original em `native/.cache/sdk-dfcd88c.zip`. O cache da versão 0.50 não tem o suporte à versão 14.42 e fica separado.
 
 ## Funcionamento
 
-O programa de diagnóstico `CloudSaveCheck.elf` apenas solicita a notificação `CloudSave Check 3 OK` e encerra. O servidor é iniciado pelo `CloudSave.elf`. A primeira notificação do servidor é solicitada antes de criar a pasta dos logs.
+A versão principal usa o serviço de instalação do sistema para registrar exclusivamente o título `CSAV07079` como atalho de Mídia. O [manifesto](media/param.json) contém o endereço fixo `http://127.0.0.1:7079/tv`. A pasta `/user/app/CSAV07079/sce_sys` recebe somente o manifesto e o ícone. O registro não substitui um título divergente. O recibo `/data/CloudSave/media-CSAV07079.ok` evita a repetição após sucesso. Uma falha de registro permite nova tentativa na próxima execução com os arquivos intactos. O modelo de atalho segue o [exemplo de app de navegador](https://github.com/kvnhrt/ps5-browser-app) e a API do [exemplo de instalação do SDK](https://github.com/ps5-payload-dev/sdk/tree/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0/samples/install_app). O ícone é gerado a partir do desenho do próprio painel com `python native/render_icon.py` e Chrome.
+
+| mediaError | Operação |
+| --- | --- |
+| 100 ou 101 | Abertura da pasta de aplicativos ou da pasta de estado |
+| 102 | Título ocupado ou arquivos divergentes. Outra instalação é preservada. |
+| 103 ou 104 | Criação das pastas ou gravação dos arquivos |
+| 105 ou 106 | Inicialização do serviço de instalação ou registro do título |
+| 107 | Leitura ou gravação do recibo local |
 
 - O servidor abre a porta 7079 em todas as interfaces IPv4 e confere os endereços locais e remotos de cada conexão. A cada inicialização, ele gera um código aleatório de 12 caracteres usando blocos verificados do gerador do sistema. A rota /health não exibe dados de usuário e não precisa de pareamento.
-- Com o serviço pronto, uma notificação exibe o endereço pessoal. Na primeira configuração, se o serviço de sistema confirmar que não há jogo ativo e /data/CloudSave/state.json ainda não existir, o app solicita a abertura da tela /tv com o código no fragmento da URL. O navegador e as notificações dependem do firmware e do processo que executa o ELF.
-- Se o navegador interno não abrir, digite o endereço da notificação no telefone conectado à mesma rede. Para exibir o QR no navegador de uma TV, acrescente tv antes do # no mesmo endereço. O código concede administração até o serviço reiniciar. Mantenha-o privado.
+- Ao iniciar, o app solicita uma notificação com o código na primeira linha. A primeira configuração pode abrir a tela da TV automaticamente quando não há jogo ativo. O menu Mídia permite voltar à tela.
+- O servidor exige conexão real de loopback entre dois endereços `127.0.0.1`, Host e Origin correspondentes e um cabeçalho próprio no POST a `/pair/console`. Essa tela local recebe o código administrativo e monta o QR com o IPv4 da rede doméstica. Qualquer software local com acesso ao loopback é parte do ambiente de confiança.
+- Na rede, o POST a `/pair/notify` solicita outra notificação, no máximo uma vez a cada 30 segundos. A resposta não inclui o código. O QR usa o código no fragmento da URL, removido da barra de endereços pelo cliente. O código continua válido até o serviço reiniciar.
 - O painel usa HTTP local. Use uma rede doméstica de confiança, sem redirecionar a porta para a internet. O app não modifica a inicialização do console.
 - O cliente de nuvem usa mbedTLS com verificação obrigatória da cadeia, do nome e das datas, raízes Mozilla incluídas via certifi, sem seguir redirecionamentos. A lista de raízes é incorporada na compilação. Recompile periodicamente com certifi atualizado. Verifique a data do PS5 e a conectividade com o provedor de nuvem.
 - A compilação e a inspeção de símbolos não comprovam funcionamento em hardware. A validação no PS5 precisa incluir abertura da tela, acesso a arquivos, consentimento no provedor e envio de um backup piloto com comparação do ZIP.
 
-O servidor pode iniciar antes de a rede receber um IPv4. Se a notificação exibir IP-PS5, use o endereço atual do console seguido de :7079 e digite o código mostrado. O idioma das notificações segue o sistema em português, espanhol ou inglês.
+Se o IPv4 ainda não estiver disponível, a tela exibe o código e oferece **Tentar novamente**. As notificações de pareamento seguem o idioma do sistema entre português, espanhol e inglês.
 
 ## Consulta de jogos e usuários
 

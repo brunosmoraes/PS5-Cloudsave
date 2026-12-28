@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
     app=subprocess.Popen([Path(tmp)/'http.exe'],cwd=tmp,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     try:
         port=int(app.stdout.readline())
-        def request(mode,path,expected,auth=False,extra=None,post=False):
+        def request(mode,path,expected,auth=False,extra=None,post=False,allow_key=False):
             app.stdin.write(mode+'\n')
             app.stdin.flush()
             headers=dict(extra or {})
@@ -30,7 +30,9 @@ with tempfile.TemporaryDirectory() as tmp:
             response=r.read()
             client.close()
             assert r.status==expected,(r.status,mode,path,response[:110])
-            assert b'ABCDEFGH2345' not in response
+            if not allow_key:
+                assert b'ABCDEFGH2345' not in response
+            assert r.getheader('Cache-Control')=='no-store'
             return response
         for mode in ('storage','state','worker','normal'):
             assert b'CloudSave' in request(mode,'/',200)
@@ -44,6 +46,25 @@ with tempfile.TemporaryDirectory() as tmp:
         request('pair','/api/status',503)
         request('normal','/',403,extra={'Host':'elsewhere.invalid'})
         request('normal','/api/status',403,True,{'Origin':'http://elsewhere.invalid'})
+        assert json.loads(request('normal','/health',200))['media']=='REGISTERED'
+        pairing={'Origin':f'http://127.0.0.1:{port}','X-CloudSave-Pair':'1'}
+        for path in ('/pair/console','/pair/notify'):
+            request('normal',path,403,extra=pairing)
+            request('pair',path,503,extra=pairing,post=True)
+            for headers in ({},{'Origin':pairing['Origin']},{'X-CloudSave-Pair':'1'},
+                            {**pairing,'Host':'127.0.0.1:99999'},{**pairing,'Origin':'null'},
+                            {**pairing,'X-Forwarded-For':'127.0.0.1'},{**pairing,'Forwarded':'for=127.0.0.1'},
+                            {**pairing,'Sec-Fetch-Site':'cross-site'}):
+                request('normal',path,403,extra=headers,post=True)
+        for mode in ('remote','other_loopback'):
+            request(mode,'/pair/console',403,extra=pairing,post=True)
+        result=json.loads(request('normal','/pair/console',200,extra=pairing,post=True,allow_key=True))
+        assert result==dict(key='ABCDEFGH2345',origin='http://192.168.2.5:7079')
+        assert json.loads(request('remote','/pair/notify',200,extra=pairing,post=True))=={'ok':True}
+        request('normal','/pair/notify',429,extra=pairing,post=True)
+        request('no_notification','/pair/notify',503,extra=pairing,post=True)
+        request('remote','/pair/notify',429,extra=pairing,post=True)
+        print('PASS: console-only QR, remote notification without disclosure, cooldown, origin and peer checks')
         assert (Path(tmp)/'corrupt/state.json').read_text()=='{'
         print('PASS: real loopback HTTP, occupied port, private API, host/origin, storage, invalid settings, worker and RNG failures')
     finally:

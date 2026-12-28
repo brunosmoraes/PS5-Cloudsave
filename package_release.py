@@ -7,8 +7,8 @@ root=Path(__file__).resolve().parent
 subprocess.run([sys.executable,root/'qa/verify_elf.py'],check=True)
 out=root/'release'
 out.mkdir(exist_ok=True)
-version='0.2.0-beta.3'
-binaries=['native/CloudSave.elf','native/CloudSaveCheck.elf']
+version='0.2.0-beta.4'
+binaries=['native/CloudSave.elf','native/CloudSaveService.elf','native/CloudSaveCheck.elf']
 def hashes(paths):
     return ''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in paths).encode()
 checksums=hashes([root/item for item in binaries])
@@ -24,9 +24,11 @@ def bundle(name,items):
     with ZipFile(out/name) as z:
         assert z.testzip() is None
         print(name,len(z.namelist()),(out/name).stat().st_size)
-common=['README.md','RELEASE.md','THIRD-PARTY.md','native/mbedTLS-LICENSE.txt']
+common=['README.md','RELEASE.md','THIRD-PARTY.md','native/mbedTLS-LICENSE.txt','native/media/param.json']
 bundle(ps5,common+binaries)
 bundle(sources,common+[
+    'native/media.c','native/media.h','native/media_off.c','native/media/icon0.png',
+    'native/render_icon.py','qa/media_fake.c','qa/media_smoke.py',
     'server.cpp','archive.hpp','service.hpp','cloud.hpp','sync.hpp','watch.hpp','embed.py','package_release.py',
     'native/build.py','native/check.c','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/entropy.hpp','native/entropy_test.cpp','native/listener.hpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
     'web/app.js','web/index.html','web/style.css','web/qr.js',
