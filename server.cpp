@@ -33,7 +33,7 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     auto readMore=[&]{
         char buf[2048];
         auto n=recv(fd,buf,sizeof buf,0);
-        require(n>0 && input.size()+n<=16384,"Requisição inválida.");
+        require(n>0 && input.size()+n<=16384,"bad_request");
         input.append(buf,n);
     };
     while(input.find("\r\n\r\n")==string::npos) readMore();
@@ -41,22 +41,22 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     istringstream head(input.substr(0,pos));
     string method,path,version,line;
     head>>method>>path>>version;
-    require(version=="HTTP/1.1" || version=="HTTP/1.0","Versão inválida.");
+    require(version=="HTTP/1.1" || version=="HTTP/1.0","bad_request");
     getline(head,line);
     map<string,string> fields;
     while(getline(head,line) && line!="\r"){
         size_t colon=line.find(':');
-        require(colon!=string::npos,"Cabeçalho inválido.");
+        require(colon!=string::npos,"bad_request");
         string key=line.substr(0,colon);
         for(auto &c:key)c=tolower(static_cast<unsigned char>(c));
-        require(!fields.contains(key),"Cabeçalho repetido.");
+        require(!fields.contains(key),"bad_request");
         auto value=line.substr(colon+1);
         value.erase(0,value.find_first_not_of(" \t"));
         if(!value.empty() && value.back()=='\r')value.pop_back();
         fields[key]=value;
     }
-    require(fields["host"]==host && (!fields.contains("origin") || fields["origin"]=="http://"+host),"Origem inválida.",403);
-    require(!fields.contains("transfer-encoding"),"Formato inválido.");
+    require(fields["host"]==host && (!fields.contains("origin") || fields["origin"]=="http://"+host),"bad_request",403);
+    require(!fields.contains("transfer-encoding"),"bad_request");
     if(method=="GET"){
         if(path=="/"||path=="/tv"||path=="/tv/")return respond(fd,200,"text/html",index_html);
         if(path=="/style.css")return respond(fd,200,"text/css",style_css);
@@ -67,17 +67,17 @@ void handle(int fd,Service &svc,const string &host,const string &token){
     unsigned diff=key.size()!=token.size();
     key.resize(token.size());
     for(size_t i=0;i<token.size();++i) diff|=key[i]^token[i];
-    require(!diff,"Código inválido ou expirado.",401);
+    require(!diff,"bad_request",401);
     if(method=="GET" && path=="/api/status")return respond(fd,200,"application/json",svc.status().dump(-1,' ',false,J::error_handler_t::replace));
-    require(method=="POST" && path.starts_with("/api/"),"Recurso não encontrado.",404);
-    require(fields["content-type"].starts_with("application/json"),"Use JSON.",415);
+    require(method=="POST" && path.starts_with("/api/"),"bad_request",404);
+    require(fields["content-type"].starts_with("application/json"),"bad_request",415);
     string size=fields["content-length"];
     size_t count=0;
     auto result=from_chars(size.data(),size.data()+size.size(),count);
-    require(result.ec==errc{} && result.ptr==size.data()+size.size() && count>0 && count<=1024,"Tamanho inválido.");
+    require(result.ec==errc{} && result.ptr==size.data()+size.size() && count>0 && count<=2048,"bad_request");
     while(input.size()<pos+count) readMore();
     auto data=J::parse(input.substr(pos,count),nullptr,false);
-    require(data.is_object(),"JSON inválido.");
+    require(data.is_object(),"bad_request");
     respond(fd,200,"application/json",svc.action(path,data).dump());
 }
 void serve(int fd,Service &svc,string host,string token){
@@ -86,7 +86,7 @@ void serve(int fd,Service &svc,string host,string token){
         if(c<0){this_thread::sleep_for(chrono::milliseconds(100));continue;}
         try{handle(c,svc,host,token);}
         catch(const ApiError &e){respond(c,e.code,"application/json",J{{"error",e.message}}.dump());}
-        catch(...){respond(c,502,"application/json",R"({"error":"Não foi possível concluir. Confira a rede, o Prospero e o armazenamento."})");}
+        catch(...){respond(c,502,"application/json",R"({"error":"error"})");}
         close(c);
     }
 }
@@ -107,16 +107,16 @@ extern "C" int cloudsave_run(const char *ip,unsigned short port,const char *toke
         static Service svc("/data/CloudSave");
         string host=string(ip)+":"+to_string(port);
         thread([]{for(;;){
-            svc.tick();
-            this_thread::sleep_for(chrono::seconds(20));
-        }}).detach();
-        thread([]{for(;;){
-            try{svc.authorize();}catch(...){lock_guard lock(svc.guard);svc.notice="Aguardando conexão com a Microsoft.";}
+            try{svc.tick();}catch(...){lock_guard lock(svc.guard);svc.notice="scan";}
             this_thread::sleep_for(chrono::seconds(1));
         }}).detach();
         thread([]{for(;;){
-            try{svc.runBackups();}catch(...){lock_guard lock(svc.guard);svc.notice="Não foi possível conferir todos os backups. Nova tentativa em um minuto.";}
-            this_thread::sleep_for(chrono::seconds(60));
+            try{svc.authorize();}catch(...){lock_guard lock(svc.guard);svc.notice="network";}
+            this_thread::sleep_for(chrono::seconds(1));
+        }}).detach();
+        thread([]{for(;;){
+            try{svc.runBackups();}catch(...){lock_guard lock(svc.guard);svc.notice="queue";}
+            this_thread::sleep_for(chrono::seconds(2));
         }}).detach();
         thread(serve,fd,ref(svc),host,string(token)).detach();
         cs_ready();

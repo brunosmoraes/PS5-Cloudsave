@@ -206,3 +206,46 @@ dialog[open]{animation:appear .2s var(--ease)}
 #clientId{min-width:0;width:100%;height:54px;padding:10px 12px;background:#080f1d;border:1px solid #7a94c08a;border-radius:14px;color:var(--txt);font:1rem Consolas,monospace}
 #sheetBody>*{min-width:0}
 #sheetBody a.link{display:flex;align-items:center}
+.topTools,.locale,#services,.backupActions{display:flex;align-items:center}
+.topTools{gap:18px}
+.locale{position:relative;color:var(--muted);font-weight:600;gap:4px;font-size:.85rem;min-height:44px;min-width:46px;justify-content:center}
+.locale .ic{width:15px}
+.locale:focus-within{outline:2px solid var(--blue);border-radius:10px}
+.locale select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+select{font:inherit;color:inherit;background:#101b2e}
+#services{flex-wrap:wrap;gap:7px}
+#services button{padding:10px 12px;border-radius:13px;font-size:.94rem;border:1px solid #93beff44;background:#050d1d36;gap:7px}
+#services button[aria-pressed=true]{background:#31558a;border-color:#a3cfffa8}
+#services button:disabled{opacity:1;padding:0;min-height:24px;border:none;background:none}
+.backupActions{align-items:stretch;flex-wrap:wrap;gap:12px;margin-top:16px}
+.backupActions button{flex:1}
+#sheetBody input:not([type=checkbox]),#sheetBody select{min-width:0;width:100%;height:50px;padding:10px 12px;background:#080f1d;border:1px solid #7a94c08a;border-radius:14px;color:var(--txt);font-size:1rem}
+#sheetBody .field{display:grid;gap:8px;font-size:.95rem;color:var(--muted)}
+#sheetBody .field select{text-overflow:ellipsis}
+#sheetBody .privacy{font-size:.9rem!important;color:#ffd18f}
+#sheetBody .link{overflow-wrap:anywhere}
+@media(max-width:960px){
+  #services .ic{width:20px}
+  #services button{font-size:.85rem;padding:9px 8px}
+}
+@media(max-width:570px){
+  .topTools{gap:6px}
+  #services{min-height:44px}
+  .hero .cloudArt{top:70px;width:34%}
+  .hero h2{max-width:73%;font-size:clamp(1.4rem,6.6vw,1.8rem)}
+  .hero p{margin-top:17px}
+  .backupActions button{font-size:.9rem;padding:10px 8px}
+  .locale{gap:0;min-width:40px}
+}
+@media(max-width:445px){
+  .compactStatus{position:absolute;clip-path:inset(100%)}
+  .toolbar{gap:3px}
+}
+@media(max-width:370px){
+  #services button{font-size:.78rem;gap:4px;padding:10px 7px}
+  .wordmark svg{width:22px}
+  .toolbar{gap:0}
+  .topTools{gap:3px}
+  .hero .cloudArt{top:68px}
+  .connection{margin-right:5px}
+}

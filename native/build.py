@@ -60,7 +60,7 @@ if "--deps" not in sys.argv:
     if ca.count("-----BEGIN CERTIFICATE-----") < 50: raise ValueError("Incomplete CA bundle")
     (cache/"ca.h").write_text('static const char roots[] = R"PEM('+ca+')PEM";\n',encoding="utf-8")
     subprocess.run([sys.executable,"../embed.py"],check=True)
-    sources += [Path("main.cpp"),Path("transport.cpp"), Path("../server.cpp")]
+    sources += [Path("main.cpp"),Path("console.cpp"),Path("transport.cpp"), Path("../server.cpp")]
 with concurrent.futures.ThreadPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
     objects = list(pool.map(compile_one,sources))
 if "--deps" in sys.argv:

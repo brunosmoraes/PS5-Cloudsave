@@ -1,5 +1,5 @@
 #pragma once
-#include "cloud.hpp"
+#include "watch.hpp"
 #include <thread>
 #include <mutex>
 #include <chrono>
@@ -33,15 +33,19 @@ inline void writePrivate(const string &path,const J &state){
     check(ok && std::rename(tmp.c_str(),path.c_str())==0);
 }
 struct Service {
-    string dir,prospero;
+    string dir;
+    fs::path home;
     recursive_mutex guard;
-    J config=J::object(),profiles=J::object(),pending=J::object(),titles=J::object();
-    bool online=false,automatic=false;
-    string notice;
-    time_t nextInventory=0;
+    J config=J::object(),profiles=J::object(),pending=J::object();
+    bool online=false,available=false;
+    string notice,previous;
+    int64_t nextInventory=0;
     map<string,uint64_t> linkGeneration;
-    explicit Service(string folder,string host="http://127.0.0.1:7070"):dir(folder),prospero(host){
-        fs::create_directories(dir);
+    uint64_t revision=0;
+    map<string,Job> jobs;
+    map<string,int64_t> retryAt; // Owned by the sender thread only.
+    explicit Service(string folder,string games="/user/home"):dir(folder),home(games){
+        fs::create_directories(dir+"/local");
 #ifndef _WIN32
         check(chmod(dir.c_str(),0700)==0);
 #endif
@@ -52,29 +56,18 @@ struct Service {
         }
         if(!config.contains("accounts")) config["accounts"]=J::object();
         if(!config.contains("history")) config["history"]=J::array();
+        if(!config.contains("clients"))config["clients"]=J::object();
+        if(config.contains("client")){
+            config["clients"]["onedrive"]={{"id",config["client"]}};
+            config.erase("client");
+        }
+        for(auto &[id,a]:config["accounts"].items()){
+            if(!a.contains("provider")){a["provider"]="onedrive";a["enabled"]=false;}
+        }
     }
     void save(){ writePrivate(dir+"/state.json",config); }
-    J pro(const string &route,const J &post=nullptr){
-        return success(request(post.is_null()?"GET":"POST",prospero+"/api/"+route,post.is_null()?"":jsonType,
-            post.is_null()?"":post.dump(),route=="saves"?12*1024*1024:2*1024*1024));
-    }
-    void inventory(){
-        auto listing=pro("saves").at("saves");
-        check(listing.is_array());
-        map<string,set<string>> distinct;
-        J users=J::object(),games=J::object();
-        for(auto &s:listing){
-            string id=s.at("user_id_hex"),title=s.at("title_id");
-            if(!userId(id)||!titleId(title)) continue;
-            distinct[id].insert(title);
-            users[id]={{"id",id},{"name",s.value("user_name",id)},{"games",distinct[id].size()}};
-            games[title]=s.value("title_name",title);
-        }
-        lock_guard lock(guard);
-        profiles=std::move(users);
-        titles=std::move(games);
-        nextInventory=time(nullptr)+300;
-    }
+    bool automatic() const {return config.value("automatic",true);}
+    int delay() const {return clamp(config.value("settleSeconds",5),1,120);}
     J status(){
         lock_guard lock(guard);
         J list=J::array();
@@ -83,69 +76,115 @@ struct Service {
             J a=config["accounts"].value(id,J::object());
             item["linked"]=a.contains("refresh");
             item["enabled"]=a.value("enabled",false);
-            item["provider"]="OneDrive";
+            item["provider"]=a.empty()?"":a.value("provider","")=="google"?"Google Drive":"OneDrive";
             item["lastSync"]=a.contains("lastSync")?a["lastSync"]:J(nullptr);
             list.push_back(item);
         }
-        return {{"console",{{"online",online},{"automatic",automatic},{"name","PlayStation 5"}}},
-            {"profiles",list},{"history",config["history"]},{"cloudReady",validId(config.value("client",""))},
-            {"message",notice}};
+        return {{"console",{{"online",online},{"automatic",automatic()},{"settleSeconds",delay()},
+                {"name","PlayStation 5"},{"game",previous},{"appId",lastAppId()},{"monitorReady",available}}},
+            {"profiles",list},{"history",config["history"]},{"cloudReady",config["clients"].contains("onedrive")},
+            {"googleReady",config["clients"].contains("google")},{"message",!online?"scan":!available?"unsupported":notice}};
+    }
+    void schedule(string id,string title,bool local,bool manual,time_t account) {
+        auto key=id+"/"+title+(local?"/local":"/cloud");
+        if(jobs.contains(key)&&!manual)return;
+        jobs[key]=Job{id,title,"",local,manual,account,-1,++revision};
+    }
+    J baselines(const string &id){
+        J stamps=J::object();
+        for(auto &game:profiles.at(id).at("titles")){
+            string title=game.at("id");
+            stamps[title]=inspect(home,id,title).stamp;
+        }
+        return stamps;
     }
     J action(const string &path,const J &body){
-        if(path=="/api/automatic"){
-            require(body.contains("enabled") && body["enabled"].is_boolean(),"Escolha ativar ou desativar.");
-            auto old=pro("saves/backup-config");
-            J dest=J::array();
-            for(auto &d:old.at("destinations")) dest.push_back(d.at("path"));
-            auto res=pro("saves/backup-config",{{"enabled",body["enabled"]},{"settle_seconds",old.at("settle_seconds")},{"destinations",dest}});
-            require(res.value("ok",false),"Prospero recusou a alteração.",502);
-            auto current=pro("saves/backup-config");
-            lock_guard lock(guard);
-            automatic=current.at("enabled").get<bool>();
-            require(automatic==body["enabled"],"Não foi possível confirmar o ajuste.",502);
-            return {{"ok",true}};
-        }
         unique_lock lock(guard);
+        auto persist=[&](auto change){
+            J before=config;
+            try{change();save();}catch(...){config=std::move(before);throw;}
+            return J{{"ok",true}};
+        };
+        if(path=="/api/automatic"){
+            int seconds=body.value("settleSeconds",delay());
+            require(body.contains("enabled") && body["enabled"].is_boolean() && seconds>=1 && seconds<=120,"bad_request");
+            auto reply=persist([&]{
+                if(!automatic() && body.at("enabled")==true)
+                    for(auto &[id,a]:config["accounts"].items())
+                        if(a.value("enabled",false) && profiles.contains(id))a["baseline"]=baselines(id);
+                config["automatic"]=body["enabled"];
+                config["settleSeconds"]=seconds;
+            });
+            if(!automatic())erase_if(jobs,[](const auto &j){return !j.second.manual;});
+            return reply;
+        }
+        string provider=body.value("provider","onedrive");
+        auto &clients=config["clients"];
+        auto &accounts=config["accounts"];
         if(path=="/api/client"){
-            string client=body.value("clientId","");
-            require(validId(client),"Informe um ID de aplicativo Microsoft válido.");
-            require(config["accounts"].empty() && pending.empty(),"Conclua ou cancele os vínculos antes de trocar o aplicativo.",409);
-            auto previous=config;
-            config["client"]=client;
-            try { save(); } catch(...){config=std::move(previous);throw;}
-            return {{"ok",true}};
+            string client=body.value("clientId",""),secret=body.value("clientSecret","");
+            require((provider=="onedrive" && validId(client)) || (provider=="google" &&
+                client.ends_with(".apps.googleusercontent.com") && client.size()<256 &&
+                client.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_")==string::npos &&
+                !secret.empty() && secret.size()<=256),"client_invalid");
+            for(auto &a:accounts)require(a.value("provider","")!=provider,"client_locked",409);
+            for(auto &a:pending)require(a.value("provider","")!=provider,"client_locked",409);
+            return persist([&]{
+                clients[provider]={{"id",client}};
+                if(provider=="google") clients[provider]["secret"]=secret;
+            });
         }
         string id=body.value("id","");
-        require(userId(id) && profiles.contains(id),"Perfil não encontrado.",404);
-        auto &accounts=config["accounts"];
+        require(userId(id) && profiles.contains(id),"profile_missing",404);
         if(path=="/api/link"){
-            require(config.contains("client"),"Cadastre o ID do aplicativo nos ajustes.",409);
-            require(!accounts.contains(id),"Desvincule a conta anterior primeiro.",409);
-            string client=config.at("client");
+            require(clients.contains(provider),"no_client",409);
+            require(!accounts.contains(id),"already_linked",409);
+            J client=clients.at(provider);
             auto generation=++linkGeneration[id];
             pending.erase(id);
             lock.unlock();
-            auto code=device(client);
+            J code;
+            try{code=device(client);}catch(...){throw ApiError{502,"auth_failed"};}
+            string url=code.value(provider=="google"?"verification_url":"verification_uri","");
+            bool allowed=provider=="google" ? (url=="https://www.google.com/device" || url=="https://google.com/device")
+                : (url=="https://www.microsoft.com/devicelogin" || url=="https://microsoft.com/devicelogin");
+            require(allowed,"auth_failed",502);
             int expires=clamp(code.value("expires_in",900),30,1800);
             lock.lock();
-            require(linkGeneration[id]==generation && client==config.at("client").get<string>() && !config.at("accounts").contains(id),
-                "Esta solicitação foi substituída. Gere outro código.",409);
-            pending[id]={{"secret",code.at("device_code")},{"interval",max(5,code.value("interval",5))},
-                {"next",time(nullptr)+5},{"until",time(nullptr)+expires}};
-            return {{"url","https://www.microsoft.com/devicelogin"},{"code",code.at("user_code")},{"expires",expires}};
+            require(linkGeneration[id]==generation && config.at("clients").at(provider)==client && !config.at("accounts").contains(id),"busy",409);
+            int interval=max(5,code.value("interval",5));
+            pending[id]={{"secret",code.at("device_code")},{"interval",interval},{"provider",provider},
+                {"next",time(nullptr)+interval},{"until",time(nullptr)+expires}};
+            return {{"url",url},
+                {"code",code.at("user_code")},{"expires",expires}};
         }
-        auto before=config;
+        if(path=="/api/backup"){
+            string title=body.value("title","");
+            bool local=body.value("local",false);
+            auto &games=profiles.at(id).at("titles");
+            require(titleId(title)&&any_of(games.begin(),games.end(),[&](auto &t){return t.at("id")==title;}),"bad_request");
+            require(local || (accounts.contains(id)&&accounts[id].value("enabled",false)),"not_linked",409);
+            schedule(id,title,local,true,local?0:accounts[id]["joined"].get<time_t>());
+            notice="waiting";
+            return {{"ok",true}};
+        }
         if(path=="/api/settings"){
-            require(accounts.contains(id) && accounts[id].contains("refresh"),"Vincule sua conta primeiro.",409);
-            require(body.contains("enabled") && body["enabled"].is_boolean(),"Estado inválido.");
-            accounts[id]["enabled"]=body["enabled"];
-        } else if(path=="/api/unlink"){
+            require(accounts.contains(id) && accounts[id].contains("refresh"),"not_linked",409);
+            require(body.contains("enabled") && body["enabled"].is_boolean(),"bad_request");
+            return persist([&]{
+                if(body["enabled"]==true && !accounts[id].value("enabled",false))accounts[id]["baseline"]=baselines(id);
+                accounts[id]["enabled"]=body.at("enabled");
+                if(body["enabled"]==false)erase_if(jobs,[&](const auto &j){return j.second.uid==id&&!j.second.local;});
+                notice.clear();
+            });
+        }
+        if(path=="/api/unlink"){
             ++linkGeneration[id];
             pending.erase(id);
-            accounts.erase(id);
-        } else throw ApiError{404,"Rota inexistente."};
-        try { save(); } catch(...){config=std::move(before);throw;}
-        return {{"ok",true}};
+            erase_if(jobs,[&](const auto &j){return j.second.uid==id&&!j.second.local;});
+            return persist([&]{accounts.erase(id);notice.clear();});
+        }
+        throw ApiError{404,"bad_request"};
     }
     void authorize(){
         unique_lock lock(guard);
@@ -154,8 +193,8 @@ struct Service {
         for(auto &[uid,job]:pending.items()) if(job["next"]<=now){id=uid;break;}
         if(id.empty()) return;
         auto job=pending.at(id);
-        if(job["until"]<=now){pending.erase(id);notice="Código expirado. Solicite outro.";return;}
-        string client=config.at("client");
+        if(job["until"]<=now){pending.erase(id);notice="auth_expired";return;}
+        J client=config.at("clients").at(job.at("provider").get<string>());
         pending[id]["next"]=now+job["interval"].get<int>();
         lock.unlock();
         auto reply=exchange(client,job.at("secret"),false);
@@ -167,12 +206,13 @@ struct Service {
         if(reply.status>=500 || reply.status==429) return;
         pending.erase(id);
         if(reply.status!=200 || reply.data.value("refresh_token","").empty()){
-            notice="O vínculo não foi concluído. Confira a autorização da Microsoft.";return;
+            notice="auth_failed";return;
         }
         auto &a=config["accounts"][id];
-        a={{"refresh",reply.data["refresh_token"]},{"enabled",false},{"joined",now},{"seen",J::object()},{"sent",J::object()}};
+        a={{"provider",job["provider"]},{"refresh",reply.data["refresh_token"]},{"enabled",false},{"joined",max(now,config.value("serial",time_t(0))+1)},{"baseline",J::object()},{"sent",J::object()}};
+        config["serial"]=a["joined"];
         try {save();} catch(...){config["accounts"].erase(id);throw;}
-        notice="Conta vinculada. Ative a sincronização no perfil escolhido.";
+        notice="linked";
     }
     bool active(const string &id,time_t joined){
         lock_guard lock(guard);
@@ -183,7 +223,8 @@ struct Service {
     string accessToken(const string &id,time_t joined){
         unique_lock lock(guard);
         check(active(id,joined));
-        string client=config.at("client"),secret=config["accounts"][id].at("refresh");
+        J client=config.at("clients").at(config["accounts"][id]["provider"].get<string>());
+        string secret=config["accounts"][id].at("refresh");
         lock.unlock();
         auto tokens=success(exchange(client,secret,true));
         string access=tokens.at("access_token");
@@ -204,6 +245,8 @@ struct Service {
         if(h.size()>50) h.erase(h.end()-1);
     }
     void runBackups();
-    void tick();
+    void tick(int64_t now=clockMilliseconds());
+    void inventory();
+    void process(const string &key,int64_t now,const optional<string> &game);
 };
 }

@@ -47,7 +47,6 @@ int get(void *fd,unsigned char *data,size_t n){
 }
 struct Connection {
     int fd=-1;
-    bool ssl=false;
     mbedtls_ssl_context ctx{};
     mbedtls_ssl_config cfg{};
     mbedtls_x509_crt ca{};
@@ -62,13 +61,11 @@ struct Connection {
         mbedtls_ssl_config_free(&cfg);
         mbedtls_x509_crt_free(&ca);
     }
-    void open(const string &host,bool https){
-        ssl=https;
+    void open(const string &host){
         addrinfo hints{},*info=nullptr;
         hints.ai_family=AF_INET;
         hints.ai_socktype=SOCK_STREAM;
-        hints.ai_flags=ssl?0:AI_NUMERICHOST;
-        require(getaddrinfo(host.c_str(),ssl?"443":"7070",&hints,&info)==0 && info);
+        require(getaddrinfo(host.c_str(),"443",&hints,&info)==0 && info);
         unique_ptr<addrinfo,decltype(&freeaddrinfo)> cleanup(info,freeaddrinfo);
         for(auto p=info;p;p=p->ai_next){
             fd=socket(AF_INET,SOCK_STREAM,0);
@@ -81,7 +78,6 @@ struct Connection {
             fd=-1;
         }
         require(fd>=0);
-        if(!ssl) return;
         require(psa_crypto_init()==PSA_SUCCESS);
         // Unsupported roots can be skipped, but an empty trust store is fatal.
         require(mbedtls_x509_crt_parse(&ca,reinterpret_cast<const unsigned char*>(roots),sizeof roots)>=0 &&
@@ -100,15 +96,15 @@ struct Connection {
         auto data=static_cast<const unsigned char*>(p);
         while(len){
             size_t n=min<size_t>(len,16384);
-            int sent=ssl?mbedtls_ssl_write(&ctx,data,n):put(&fd,data,n);
+            int sent=mbedtls_ssl_write(&ctx,data,n);
             require(sent>0&&size_t(sent)<=n);
             data+=sent;
             len-=sent;
         }
     }
     int read(unsigned char *p,size_t n){
-        int count=ssl?mbedtls_ssl_read(&ctx,p,n):get(&fd,p,n);
-        if(ssl && count==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) return 0;
+        int count=mbedtls_ssl_read(&ctx,p,n);
+        if(count==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) return 0;
         require(count>=0);
         return count;
     }
@@ -156,7 +152,7 @@ struct Response {
         }
         *out=0;
     }
-    int read(){
+    int read(string *location){
         auto status=popline();
         require((status.starts_with("HTTP/1.1 ")||status.starts_with("HTTP/1.0 ")) && status.size()>=12);
         int code=int(number(string_view(status).substr(9,3),10));
@@ -173,7 +169,11 @@ struct Response {
             string_view value(line);
             value.remove_prefix(colon+1);
             while(!value.empty()&&(value.front()==' '||value.front()=='\t')) value.remove_prefix(1);
-            if(key=="content-length") {
+            if(key=="location" && location){
+                require(location->empty() && !value.empty() && value.size()<16384);
+                require(value.find_first_of("\r\n\t \\#")==string::npos && value.find('\0')==string::npos);
+                location->assign(value);
+            } else if(key=="content-length") {
                 require(!known&&!chunked);
                 length=number(value,10);
                 known=true;
@@ -182,7 +182,7 @@ struct Response {
                 chunked=true;
             } else if(key=="content-encoding") require(lower(string(value))=="identity");
         }
-        if(code==204 || code==304) return code;
+        if(code==204 || code==304 || code==308) return code;
         if(known) receive(length);
         else if(chunked){
             for(;;){
@@ -200,37 +200,59 @@ struct Response {
 };
 }
 extern "C" int cs_request(const char *method,const char *url,const char *headers,const void *body,size_t size,char *reply,size_t capacity){
-    if(!method||!url||!reply||!capacity||(!body&&size)) return -1;
+    return cs_request_location(method,url,headers,body,size,reply,capacity,nullptr,0);
+}
+extern "C" int cs_request_location(const char *method,const char *url,const char *headers,const void *body,size_t size,
+                                   char *reply,size_t capacity,char *location,size_t locationCapacity){
+    if(location && locationCapacity) location[0]=0;
+    if(!method||!url||!reply||!capacity||(!body&&size)||(location&&!locationCapacity)) return -1;
     reply[0]=0;
     try {
         string verb(method),uri(url),extra(headers?headers:"");
         require(verb=="GET"||verb=="POST"||verb=="PUT");
         require(uri.size()<16384&&uri.find_first_of("\r\n\t \\#")==string::npos);
-        bool tls=uri.starts_with("https://");
-        require(tls||uri.starts_with("http://127.0.0.1:7070/api/"));
-        auto start=tls?8u:7u;
-        auto slash=uri.find('/',start);
+        require(uri.starts_with("https://"));
+        auto slash=uri.find('/',8);
         require(slash!=string::npos);
-        auto authority=lower(uri.substr(start,slash-start));
-        string host=tls?authority:"127.0.0.1";
+        auto host=lower(uri.substr(8,slash-8));
         bool upload=host.ends_with(".1drv.com")||host.ends_with(".onedrive.com")||
                     host.ends_with(".storage.live.com")||host.ends_with(".sharepoint.com");
         require(host.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-")==string::npos);
-        require(!tls||host=="login.microsoftonline.com"||host=="graph.microsoft.com"||(upload&&verb=="PUT"));
-        require(host=="graph.microsoft.com"||lower(extra).find("authorization:")==string::npos);
-        require(extra.empty()||(extra.ends_with("\r\n")&&extra.find("\r\n\r\n")==string::npos));
+        bool api=host=="graph.microsoft.com"||host=="www.googleapis.com";
+        bool oauth=host=="login.microsoftonline.com"||host=="oauth2.googleapis.com";
+        require(api||(oauth&&verb=="POST")||(upload&&verb=="PUT"));
+        require(!location||host=="www.googleapis.com");
+        // Only app-provided headers are accepted. In particular the signed
+        // Microsoft upload hosts must never receive a user's OAuth token.
+        string_view rest(extra);
+        while(!rest.empty()){
+            auto split=rest.find("\r\n");
+            require(split!=string_view::npos);
+            auto line=rest.substr(0,split);
+            auto colon=line.find(':');
+            require(colon!=string_view::npos && line.find_first_of("\r\n")==string_view::npos);
+            string key=lower(string(line.substr(0,colon)));
+            require(key=="content-type"||key=="content-range"||key=="x-upload-content-type"||
+                    key=="x-upload-content-length"||(key=="authorization"&&api));
+            rest.remove_prefix(split+2);
+        }
         static mutex tls_lock;
-        unique_lock<mutex> lock(tls_lock,defer_lock);
-        if(tls) lock.lock();
+        lock_guard<mutex> lock(tls_lock);
         auto c=make_unique<Connection>();
-        c->open(host,tls);
-        string head=verb+" "+uri.substr(slash)+" HTTP/1.1\r\nHost: "+authority+
-            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.1\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
+        c->open(host);
+        string head=verb+" "+uri.substr(slash)+" HTTP/1.1\r\nHost: "+host+
+            "\r\nConnection: close\r\nUser-Agent: CloudSave/0.2\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"+extra;
         if(verb!="GET") head+="Content-Length: "+to_string(size)+"\r\n";
         head+="\r\n";
         c->write(head.data(),head.size());
         c->write(body,size);
         Response r{*c,{},reply,capacity};
-        return r.read();
+        string urlHeader;
+        int status=r.read(location?&urlHeader:nullptr);
+        if(location && status>=200 && status<300 && !urlHeader.empty()){
+            require(urlHeader.size()<locationCapacity && urlHeader.starts_with("https://www.googleapis.com/"));
+            memcpy(location,urlHeader.c_str(),urlHeader.size()+1);
+        }
+        return status;
     } catch(...) {reply[0]=0;return -1;}
 }

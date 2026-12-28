@@ -20,16 +20,24 @@ assert not any(s[0]==3 for s in segments), "Unexpected host interpreter"
 for _,flags,off,addr,_,filesz,memsz,alignment in loads:
     assert off+filesz<=len(data) and filesz<=memsz
     assert alignment==16384 and off%alignment==addr%alignment
-for name in ("index.html","app.js","style.css","qr.js"):
-    content=(ROOT/"web"/name).read_text(encoding="utf-8-sig").encode()
-    assert content in data, f"Missing or stale asset: {name}"
+for path in (ROOT/"web").iterdir():
+    if path.suffix not in {".html",".css",".js"}:
+        continue
+    content=path.read_text(encoding="utf-8-sig").encode()
+    assert content and content in data, f"Missing or stale asset: {path.name}"
 assert data.count(b"-----BEGIN CERTIFICATE-----")>50
 # Clang 21 may compare the 11-byte route as overlapping 8-byte immediates.
 status_compare = b"\x48\xb9/api/sta\x48\xbai/statusH3\x08H3P\x03"
 assert b"/api/status" in data or status_compare in data, "Check compiled status route"
-for marker in (b"libSceNet.sprx",b"libSceRandom.sprx",b"127.0.0.1:7070",b"/data/CloudSave",
+for marker in (b"libSceNet.sprx",b"libSceRandom.sprx",b"/data/CloudSave",
                b"Content-Security-Policy:",b"X-CloudSave",
-               b"login.microsoftonline.com",b"graph.microsoft.com"):
+               b"login.microsoftonline.com",b"graph.microsoft.com",
+               b"oauth2.googleapis.com", b"www.googleapis.com",
+               b"sceSystemServiceGetAppIdOfRunningBigApp", b"sceSystemServiceGetAppTitleId",
+               b"sceUserServiceGetUserName",
+               b"/user/home", b"savedata_prospero"):
     assert marker in data, f"Expected component absent: {marker!r}"
-print("PASS: x86-64 PIE, segments, current assets, CA bundle, service markers")
+for obsolete in (b"127.0.0.1:7070",b"/api/saves/backups",b"/data/ProsperoMgr",b"saves/backup-config",b"Prospero Manager"):
+    assert obsolete not in data, f"Unexpected external manager dependency: {obsolete!r}"
+print("PASS: x86-64 PIE, PS5 segments, current web assets, CA bundle, local saves, two providers")
 print(binary.name,len(data),sha256(data).hexdigest())

@@ -57,14 +57,19 @@ inline bool uploadTarget(const string &url){
     return host.ends_with(".up.1drv.com") || host.ends_with(".onedrive.com") ||
            host.ends_with(".sharepoint.com") || host.ends_with(".storage.live.com") || host.ends_with(".1drv.com");
 }
-inline J device(const string &client){
-    auto result=success(request("POST",login+"devicecode",formType,
-        "client_id="+encode(client)+"&scope=offline_access%20Files.ReadWrite.AppFolder"));
+inline J device(const J &client){
+    const bool google=client.contains("secret");
+    string body="client_id="+encode(client.at("id"))+"&scope="+encode(google?
+        "https://www.googleapis.com/auth/drive.file":"offline_access Files.ReadWrite.AppFolder");
+    auto result=success(request("POST",google?"https://oauth2.googleapis.com/device/code":login+"devicecode",formType,body));
     check(!result.at("user_code").get<string>().empty() && !result.at("device_code").get<string>().empty());
     return result;
 }
-inline Reply exchange(const string &client,const string &secret,bool refresh){
-    return request("POST",login+"token",formType,"client_id="+encode(client)+
+inline Reply exchange(const J &client,const string &secret,bool refresh){
+    bool google=client.contains("secret");
+    string form="client_id="+encode(client.at("id"));
+    if(google) form+="&client_secret="+encode(client.at("secret"));
+    return request("POST",google?"https://oauth2.googleapis.com/token":login+"token",formType,form+
         (refresh?"&grant_type=refresh_token&refresh_token=":"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=")+encode(secret));
 }
 // Microsoft supplies a preauthorized session URL. Only graph.microsoft.com
@@ -94,6 +99,56 @@ void upload(const string &access,const string &name,const string &path,Active ac
         if(offset<size) check(result.status==202);
         else check((result.status==200 || result.status==201) && !result.data.value("id","").empty()
             && result.data.at("size").get<uint64_t>()==size && result.data.value("name","")==name);
+    }
+}
+const string driveApi="https://www.googleapis.com/drive/v3/files";
+const string driveUpload="https://www.googleapis.com/upload/drive/v3/files";
+inline string googleFind(const string &auth,const string &query,const string &size=""){
+    J result=success(request("GET",driveApi+"?fields=files(id,size)&pageSize=100&q="+encode("trashed=false and "+query),auth));
+    for(const auto &item:result.at("files")){
+        if(!size.empty() && item.value("size","")!=size)continue;
+        string id=item.at("id");
+        check(!id.empty() && id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==string::npos);
+        return id;
+    }
+    return {};
+}
+template<class Active>
+void uploadGoogle(const string &access,const string &name,const string &path,Active active){
+    const string auth=bearer(access);
+    const auto size=fs::file_size(path);
+    check(size && active() && filenameOK(name) && name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")==string::npos);
+    string folder=googleFind(auth,"name='PS5 CloudSave' and mimeType='application/vnd.google-apps.folder' and 'root' in parents");
+    if(folder.empty()){
+        J meta={{"name","PS5 CloudSave"},{"mimeType","application/vnd.google-apps.folder"}};
+        folder=success(request("POST",driveApi+"?fields=id",auth+jsonType,meta.dump())).at("id").get<string>();
+        check(!folder.empty() && folder.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==string::npos);
+    }
+    // A successful last fragment may have lost its HTTP response. Reconcile it
+    // by the deterministic content name and length before starting a new upload.
+    if(!googleFind(auth,"name='"+name+"' and '"+folder+"' in parents",to_string(size)).empty()) return;
+    J meta={{"name",name},{"parents",J::array({folder})},{"mimeType","application/zip"}};
+    string body=meta.dump();
+    string head=auth+jsonType+"X-Upload-Content-Type: application/zip\r\nX-Upload-Content-Length: "+to_string(size)+"\r\n";
+    vector<char> reply(65536),location(16384);
+    string endpoint=driveUpload+"?uploadType=resumable&fields=id,name,size";
+    int status=cs_request_location("POST",endpoint.c_str(),head.c_str(),body.data(),body.size(),reply.data(),reply.size(),location.data(),location.size());
+    string url=location.data();
+    check(status==200 && url.starts_with(driveUpload+"?") && url.find("upload_id=")!=string::npos &&
+        url.find_first_of("\r\n\\ #")==string::npos);
+    ifstream input(path,ios::binary);
+    string chunk(1024*1024,'\0');
+    for(uint64_t offset=0;offset<size;){
+        check(active());
+        size_t n=min<uint64_t>(chunk.size(),size-offset);
+        chunk.resize(n);
+        check(bool(input.read(chunk.data(),n)));
+        auto range="Content-Type: application/zip\r\nContent-Range: bytes "+to_string(offset)+"-"+to_string(offset+n-1)+"/"+to_string(size)+"\r\n";
+        auto part=request("PUT",url,auth+range,chunk);
+        offset+=n;
+        if(offset<size) check(part.status==308);
+        else check((part.status==200 || part.status==201) && part.data.value("name","")==name &&
+            part.data.value("size","")==to_string(size) && !part.data.value("id","").empty());
     }
 }
 }

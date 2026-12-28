@@ -19,21 +19,30 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1] / "web"
 HOST = "http://cloudsave.test"
 KEY = "ABCDEFGH2345"
-WHEN = datetime.now(timezone.utc).isoformat()
+CSP = ("default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+       "form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
+WHEN = int(datetime.now(timezone.utc).timestamp())
 WIDTHS = [(320, 660), (390, 844), (768, 1024), (1440, 960)]
+PROVIDERS = {"onedrive": ("https://www.microsoft.com/devicelogin","TEST-3456"),
+             "google": ("https://www.google.com/device","TEST-6789")}
 
 
 def sample():
     names = ["Amanda", "Diego", "Ana", "Jogador 4", "Luís"]
     return {
-        "console": {"online": True, "automatic": True, "name": "PS5 • Sala"},
+        "console": {"online": True, "automatic": True, "name": "PlayStation 5", "settleSeconds": 5,
+                    "monitorReady":True, "game":"", "appId":0},
         "profiles": [
             {"id": f"1{i:07x}", "name": name, "games": 18+i,
-             "linked": i == 0, "enabled": i == 0, "provider": "OneDrive" if i == 0 else "",
-             "lastSync": WHEN if i == 0 else None} for i,name in enumerate(names)
+             "titles":[{"id":f"PPSA{j:05}","name":f"PPSA{j:05}"} for j in range(18+i)],
+             "linked": i in (0,2), "enabled": i in (0,2),
+             "provider": {0:"OneDrive",2:"Google Drive"}.get(i,""),
+             "lastSync": WHEN if i in (0,2) else None} for i,name in enumerate(names)
         ],
-        "history": [{"title": "Horizonte", "profile": "10000000", "time": WHEN, "status": "success"}],
-        "cloudReady": True, "message": ""
+        "history": [{"title": title, "profile": "10000000", "time": WHEN-10800*i,
+                     "status":("success","local","success")[i]} for i,title in enumerate(("PPSA00000","PPSA00001","PPSA00002"))]
+                   +[{"title":"Outro perfil","profile":"10000002","time":WHEN,"status":"pending"}],
+        "cloudReady": True, "googleReady": True, "message": ""
     }
 
 
@@ -42,7 +51,7 @@ def verify_layout(page):
         const doc = document.documentElement, width = doc.clientWidth;
         const result = [];
         if(doc.scrollWidth>width+1) result.push('overflow '+doc.scrollWidth+' / '+width);
-        for(const el of document.querySelectorAll('button, input:not([type=hidden]), a[href]')) {
+        for(const el of document.querySelectorAll('button, input:not([type=hidden]), select, a[href]')) {
             const r=el.getBoundingClientRect(), style=getComputedStyle(el);
             if(!r.width||!r.height||style.visibility==='hidden'||style.opacity==='0') continue;
             if(!el.textContent.trim()&&!el.getAttribute('aria-label')&&!el.title&&
@@ -54,6 +63,14 @@ def verify_layout(page):
     assert not issues, (page.viewport_size, issues)
 
 
+def decode(png, expected):
+    sys.path.append(str(Path(__file__).parent / ".deps"))
+    import zxingcpp
+    from PIL import Image
+    codes = zxingcpp.read_barcodes(Image.open(io.BytesIO(png)))
+    assert [code.text for code in codes]==[expected], [code.text for code in codes]
+
+
 def run(browser, screenshots, qr):
     if screenshots:
         screenshots.mkdir(parents=True,exist_ok=True)
@@ -62,6 +79,7 @@ def run(browser, screenshots, qr):
     faults, calls = [], []
     page.on("pageerror", lambda exc: faults.append(str(exc)))
     data = sample()
+    denied = False
 
     def route(request_route):
         req = request_route.request
@@ -76,11 +94,22 @@ def run(browser, screenshots, qr):
             if req.headers.get("x-cloudsave") != KEY:
                 faults.append("Missing pairing header")
                 return request_route.fulfill(status=403,json={"error":"Acesso negado"})
+            if denied:
+                return request_route.fulfill(status=401,json={"error":"bad_request"})
             if url.path == "/api/status" and req.method == "GET":
                 return request_route.fulfill(json=data)
+            if req.method == "POST" and url.path == "/api/backup":
+                return request_route.fulfill(json={"ok":True})
+            if req.method == "POST" and url.path == "/api/automatic":
+                body = json.loads(req.post_data)
+                data["console"].update(automatic=body["enabled"], settleSeconds=body["settleSeconds"])
+                return request_route.fulfill(json={"ok":True})
             if req.method == "POST" and url.path == "/api/link":
-                return request_route.fulfill(json={"url":"https://microsoft.com/devicelogin",
-                                                  "code":"TEST-3456","expires":900})
+                provider = json.loads(req.post_data).get("provider")
+                if provider not in PROVIDERS:
+                    return request_route.fulfill(status=400,json={"error":"Unsupported provider"})
+                link, code = PROVIDERS[provider]
+                return request_route.fulfill(json={"url":link,"code":code,"expires":900})
             if req.method == "POST" and url.path in ("/api/settings","/api/unlink"):
                 body = json.loads(req.post_data)
                 profile = next(p for p in data["profiles"] if p["id"] == body["id"])
@@ -90,9 +119,12 @@ def run(browser, screenshots, qr):
                     profile.update(linked=False,enabled=False)
                 return request_route.fulfill(json={"ok":True})
             return request_route.fulfill(status=404,json={"error":"Rota não prevista"})
-        target = ROOT / ("index.html" if url.path in ("/","/tv") else url.path.lstrip("/"))
+        target = ROOT / ("index.html" if url.path in ("/","/tv","/tv/") else url.path.lstrip("/"))
         if target.resolve().is_relative_to(ROOT) and target.is_file():
-            return request_route.fulfill(path=target, content_type=mimetypes.guess_type(target)[0])
+            return request_route.fulfill(path=target, content_type=mimetypes.guess_type(target)[0]+"; charset=utf-8",
+                                         headers={"Content-Security-Policy":CSP,"Cache-Control":"no-store",
+                                                  "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"})
+        faults.append(f"Unsupported route {url.path}")
         return request_route.fulfill(status=404)
 
     page.route("**/*",route)
@@ -107,41 +139,66 @@ def run(browser, screenshots, qr):
     page.locator("#signIn button").click()
     page.locator("#dashboard").wait_for(state="visible")
     page.set_viewport_size({"width":1440,"height":960})
-    page.goto(HOST+"/?fresh#"+KEY)
+    page.reload()
     page.locator("#profiles strong").first.wait_for(state="visible")
     assert page.evaluate("location.hash") == "", "Token remains in address bar"
     assert KEY not in page.locator("body").inner_text()
+    assert "PPSA00000" in page.locator("#rows").inner_text()
+    assert "Outro perfil" not in page.locator("body").inner_text()
     assert all(m=="GET" for m,*_ in calls), "Unexpected write on page load"
-    for w,h in WIDTHS:
-        page.set_viewport_size({"width":w,"height":h})
-        page.wait_for_timeout(150)
-        verify_layout(page)
-        if screenshots:
-            page.screenshot(path=screenshots/f"web-{w}.png",full_page=True)
+    labels = set()
+    for language in ("en","es","pt-BR"):
+        page.locator("#language").select_option(language)
+        page.wait_for_function("code=>document.documentElement.lang===code",arg=language)
+        labels.add(page.locator("#dashboard h1").inner_text())
+        assert page.locator("#localBackup").is_visible()
+        assert page.locator("#manual").is_visible()
+        for w,h in WIDTHS:
+            page.set_viewport_size({"width":w,"height":h})
+            page.wait_for_timeout(100)
+            verify_layout(page)
+            text = page.locator("body").inner_text()
+            assert "prospero" not in text.lower() and "\ufffd" not in text
+            if screenshots and language=="pt-BR":
+                page.screenshot(path=screenshots/f"web-{w}.png",full_page=True)
+        page.reload()
+        page.locator("#dashboard").wait_for(state="visible")
+        assert page.locator("#language").input_value()==language
+    assert labels=={"Meus saves","My saves","Mis partidas"}, labels
+    assert all(method=="GET" for method,*_ in calls), "Rendering changed settings"
+    print("PASS: PT/EN/ES at four widths, language persistence and filtered history")
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#profilePicker").click()
     page.locator("#profiles button").filter(has_text="Diego").click()
     assert "Diego" in page.locator("#profilePicker").inner_text()
-    page.locator("#action").click()
-    page.get_by_role("button",name="Gerar código").click()
-    page.get_by_text("TEST-3456").wait_for(state="visible")
-    assert [json.loads(body) for method,path,body in calls if method=="POST" and path=="/api/link"]==[{"id":"10000001"}]
-    assert not data["profiles"][1]["linked"]
-    assert page.locator("#sheet a").first.get_attribute("href")=="https://microsoft.com/devicelogin"
-    verify_layout(page)
-    if screenshots:
-        page.screenshot(path=screenshots/"microsoft-390.png")
-    if qr:
-        sys.path.append(str(Path(__file__).parent / ".deps"))
-        import zxingcpp
-        from PIL import Image
-        # On a phone the link opens locally. A second QR is shown on larger screens.
-        page.set_viewport_size({"width":1440,"height":960})
-        page.locator("#sheetBody .qr").wait_for(state="visible")
-        codes = zxingcpp.read_barcodes(Image.open(io.BytesIO(page.screenshot())))
-        assert any(code.text=="https://microsoft.com/devicelogin" for code in codes), [code.text for code in codes]
-        print("PASS: Microsoft QR and selected profile ID")
-    page.locator("#closeBtn").click()
+    assert "PPSA00000" not in page.locator("#rows").inner_text()
+    assert page.locator("#manual").is_hidden()
+    page.locator("#localBackup").click()
+    page.locator("#sheetBody select").select_option("PPSA00002")
+    page.locator("#sheetBody .primary").click()
+    page.locator("#sheet").wait_for(state="hidden")
+    assert [json.loads(body) for method,path,body in calls if method=="POST"]==[
+        {"id":"10000001","title":"PPSA00002","local":True}]
+    print("PASS: manual offline backup for the selected profile and game")
+    for provider,(link,code) in PROVIDERS.items():
+        page.set_viewport_size({"width":390,"height":844})
+        page.locator("#"+provider).click()
+        assert page.locator("#"+provider).get_attribute("aria-pressed")=="true"
+        page.locator("#action").click()
+        page.get_by_role("button",name="Gerar código").click()
+        page.get_by_text(code).wait_for(state="visible")
+        assert [json.loads(body) for method,path,body in calls if method=="POST" and path=="/api/link"][-1]=={"id":"10000001","provider":provider}
+        assert not data["profiles"][1]["linked"]
+        assert page.locator("#sheet a").first.get_attribute("href")==link
+        verify_layout(page)
+        if screenshots:
+            page.screenshot(path=screenshots/f"{provider}-390.png")
+        if qr:
+            page.set_viewport_size({"width":1440,"height":960})
+            page.locator("#sheetBody .qr").wait_for(state="visible")
+            decode(page.screenshot(),link)
+        page.locator("#closeBtn").click()
+        print("PASS:",provider,"QR decoded" if qr else "link checked","and selected profile ID")
     page.locator("#settingsBtn").click()
     page.get_by_role("button",name="Sair deste aparelho").click()
     page.locator("#signIn").wait_for(state="visible")
@@ -149,19 +206,26 @@ def run(browser, screenshots, qr):
     assert not page.evaluate("sessionStorage.getItem('cloudsave.session')")
     data["profiles"][0].update(name="<svg onload=window.qaIssue=1>"+"Á"*80, games=12345)
     page.set_viewport_size({"width":320,"height":660})
-    page.goto(HOST+"/?test=long#"+KEY)
+    page.goto(HOST+"/#"+KEY)
+    page.reload()
     page.get_by_text("Á"*20).first.wait_for(state="attached")
     assert not page.evaluate("window.qaIssue"), "Profile name rendered as markup"
     verify_layout(page)
-    data.update(profiles=[],history=[],cloudReady=False)
+    data.update(profiles=[],history=[],cloudReady=False,googleReady=False)
     data["console"].update(online=False,automatic=False)
-    page.goto(HOST+"/?test=empty#"+KEY)
+    page.reload()
     page.wait_for_timeout(250)
     assert "Amanda" not in page.locator("body").inner_text()
     verify_layout(page)
+    denied = True
+    page.reload()
+    page.locator("#signIn").wait_for(state="visible")
+    assert page.locator("#dashboard").is_hidden()
+    assert not page.evaluate("sessionStorage.getItem('cloudsave.session')")
+    denied = False
     assert not faults, faults
     print("PASS: local assets, pairing, 4 viewports, long names, markup, empty profiles")
-    if qr:
+    if qr or screenshots:
         data.update(sample())
         page.set_viewport_size({"width":1920,"height":1080})
         page.goto(HOST+"/tv#"+KEY)
@@ -169,10 +233,10 @@ def run(browser, screenshots, qr):
         raw = page.screenshot()
         if screenshots:
             (screenshots/"tv-1920.png").write_bytes(raw)
-        codes = zxingcpp.read_barcodes(Image.open(io.BytesIO(raw)))
-        assert any(code.text==HOST+"/#"+KEY for code in codes), [code.text for code in codes]
+        if qr:
+            decode(raw,HOST+"/#"+KEY)
         assert not faults, faults
-        print("PASS: TV QR decoded on a 1920x1080 frame")
+        print("PASS: TV at 1920x1080", "QR decoded" if qr else "screenshot")
     page.close()
 
 

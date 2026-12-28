@@ -1,3 +1,4 @@
+#include "console.hpp"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -14,6 +15,7 @@ int sceNetCtlInit(void);
 int sceNetCtlGetInfo(int, void *);
 int sceRandomGetRandomNumber(void *, size_t);
 int sceUserServiceInitialize(void *);
+int sceSystemServiceParamGetInt(int32_t, int32_t *);
 int sceSystemServiceLaunchWebBrowser(const char *, void *);
 struct Toast { unsigned char reserved[45]; char message[3075]; };
 int sceKernelSendNotificationRequest(int, Toast *, unsigned long, int);
@@ -24,6 +26,13 @@ namespace {
 constexpr unsigned short port=7079;
 char address[INET_ADDRSTRLEN]{};
 char pairing[13]{};
+const char *messageForConsole(const char *pt, const char *en, const char *es) {
+    int32_t locale=1;
+    if(sceSystemServiceParamGetInt(1,&locale)!=0) return en;
+    if(locale==7 || locale==17) return pt;
+    if(locale==3 || locale==20) return es;
+    return en;
+}
 void notify(const char *message) {
     Toast toast{};
     std::snprintf(toast.message,sizeof toast.message,"%s",message);
@@ -45,6 +54,7 @@ bool get_ip() {
     socklen_t n=sizeof local;
     bool ok=connect(fd,reinterpret_cast<sockaddr*>(&remote),sizeof remote)==0 &&
         getsockname(fd,reinterpret_cast<sockaddr*>(&local),&n)==0 && local.sin_addr.s_addr &&
+        local.sin_addr.s_addr!=htonl(INADDR_LOOPBACK) &&
         inet_ntop(AF_INET,&local.sin_addr,address,sizeof address);
     close(fd);
     return ok;
@@ -61,10 +71,11 @@ bool token() {
 extern "C" void cs_ready() {
     char url[128]{},message[192]{};
     std::snprintf(url,sizeof url,"http://%s:%hu/tv#%s",address,port,pairing);
-    std::snprintf(message,sizeof message,"CloudSave • No celular, abra\nhttp://%s:%hu/#%s",address,port,pairing);
+    const char *prompt=messageForConsole("Abra no celular","Open on your phone","Abre en el móvil");
+    std::snprintf(message,sizeof message,"CloudSave • %s\nhttp://%s:%hu/#%s",prompt,address,port,pairing);
     notify(message);
-    if(access("/data/CloudSave/state.json",F_OK)!=0) {
-        sceUserServiceInitialize(nullptr);
+    auto app=cs::runningTitle();
+    if(access("/data/CloudSave/state.json",F_OK)!=0 && app && app->empty()) {
         sceSystemServiceLaunchWebBrowser(url,nullptr);
     }
 }
@@ -72,12 +83,27 @@ int main() {
     signal(SIGPIPE,SIG_IGN);
     sceNetInit();
     sceNetCtlInit();
-    for(int i=0;i<30 && !get_ip();i++) sleep(1);
-    if(!address[0] || !token()) {
-        notify("CloudSave • Rede ou código de acesso indisponível.");
+    sceUserServiceInitialize(nullptr);
+    unsigned waits=0;
+    while(!get_ip()) {
+        if(waits==6) notify(messageForConsole(
+            "CloudSave • Aguardando conexão com a rede local.",
+            "CloudSave • Waiting for the local network.",
+            "CloudSave • Esperando conexión a la red local."));
+        if(waits<7) ++waits;
+        sleep(5);
+    }
+    if(!token()) {
+        notify(messageForConsole(
+            "CloudSave • Não foi possível gerar o código de acesso.",
+            "CloudSave • Unable to generate an access code.",
+            "CloudSave • No se pudo generar el código de acceso."));
         return 1;
     }
     int result=cloudsave_run(address,port,pairing);
-    if(result!=0) notify("CloudSave • O serviço não iniciou. Verifique a porta 7079.");
+    if(result!=0) notify(messageForConsole(
+        "CloudSave • Falha ao iniciar. Verifique a porta 7079 e o armazenamento.",
+        "CloudSave • Startup failed. Check port 7079 and storage.",
+        "CloudSave • No se pudo iniciar. Revisa el puerto 7079 y el almacenamiento."));
     return result;
 }

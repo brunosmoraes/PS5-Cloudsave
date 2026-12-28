@@ -1,97 +1,75 @@
 # PS5 CloudSave
 
-O CloudSave roda no PS5 e envia os backups do [Prospero Manager](https://github.com/notmaj0r/ProsperoMgr) para o **OneDrive pessoal de cada jogador**. A configuração é feita no navegador do celular ou do computador. Depois de configurar, você pode fechar a página e desligar o PC.
+**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.1)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
 
-**[Baixar CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/raw/refs/heads/main/dist/CloudSave.elf)** · [SHA-256](dist/SHA256SUMS) · [Primeiro acesso](#primeiro-acesso) · [Configurar o OneDrive](#configurar-o-onedrive) · [Compilar](native/README.md)
+O CloudSave é um cliente independente de backup para PS5 com suporte a homebrew. O próprio console detecta o fechamento do jogo, espera os arquivos estabilizarem e envia os saves alterados para o **OneDrive ou Google Drive** escolhido para cada perfil.
+
+O painel funciona em português do Brasil, inglês e espanhol. Use o navegador do console, do celular ou do PC para configurar. Depois, pode fechar a página. Esta versão dispensa o Prospero Manager e o computador ligado.
 
 > [!WARNING]
-> **Versão 0.1 experimental.** A leitura do inventário foi validada com um PS5 real. A execução do ELF no console, a recuperação após reinício e o envio real ao OneDrive ainda precisam de validação. Mantenha uma cópia independente dos seus saves.
+> **0.2.0-beta.1 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. A execução no firmware 14.42, a identificação de jogo fechado, o Google Drive e o OneDrive reais ainda precisam ser validados. Preserve uma cópia independente dos saves. A versão não faz restauração.
 
-![Painel do CloudSave com seleção de perfil, estado do OneDrive e últimos backups](docs/painel.png)
+![Perfis, provedor e histórico no painel web](docs/painel.png)
 
 <details>
-<summary>Ver a interface no celular e a tela de pareamento na TV</summary>
+<summary>Ver o acesso pelo celular e pela TV</summary>
 
 <p align="center">
-  <img src="docs/acesso.png" width="36%" alt="Entrada pelo código de acesso no celular">
-  <img src="docs/celular.png" width="36%" alt="Painel de um jogador no celular">
+  <img src="docs/acesso.png" width="35%" alt="Código de acesso no celular">
+  <img src="docs/celular.png" width="35%" alt="Painel de backup no celular">
 </p>
 
-![Tela de pareamento com QR Code de demonstração](docs/tv.png)
+![QR de exemplo na televisão](docs/tv.png)
 
-As capturas usam perfis e códigos fictícios. Use o QR Code exibido no seu console.
+As imagens usam dados fictícios. Para conectar, use o código exibido pelo seu próprio console.
 
 </details>
 
-## Como funciona
+## Primeiro teste no PS5
 
-1. Ao fechar um jogo, o Prospero aguarda o fim das gravações e cria um ZIP local se o backup automático estiver ativo.
-2. A cada minuto, o CloudSave procura novos ZIPs. Ele separa os arquivos por perfil e jogo, confere a integridade e calcula o SHA-256 do conteúdo. Se os dados forem iguais aos de uma versão já enviada, evita o reenvio.
-3. Cada perfil ativado envia apenas seus próprios arquivos à pasta do aplicativo na conta vinculada. O histórico só registra sucesso quando o OneDrive confirma o nome, o tamanho e o identificador do arquivo.
-4. Se a internet cair, o ZIP permanece na fila local. Quando os serviços voltam a funcionar, o CloudSave tenta enviar novamente.
+1. Feche os jogos. Baixe o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.1/CloudSave.elf) e compare o SHA-256 com [o arquivo de verificação](dist/SHA256SUMS). Carregue o ELF pelo gerenciador de homebrew que você já utiliza.
+2. O CloudSave tenta abrir o QR na TV na primeira execução. Se o navegador não abrir, veja a notificação do PS5. Abra `http://IP-DO-PS5:7079` em um navegador da mesma rede e digite os 12 caracteres. O endereço `/tv` mostra o QR em uma sessão autorizada.
+3. Selecione o perfil e faça primeiro um **teste de cópia local**. Escolha um jogo pequeno pelo ID, por exemplo um código PPSA ou CUSA. Aguarde o fechamento do jogo e a estabilização. Confira o histórico e o ZIP em `/data/CloudSave/local`. O teste local dispensa credenciais e fica fora da fila da nuvem.
+4. Para testar a nuvem, registre o aplicativo no provedor escolhido, vincule a conta do jogador e ative o envio para esse perfil. O monitoramento geral também precisa estar ligado.
+5. Abra o jogo, salve uma alteração e feche o jogo por completo. Verifique o histórico, baixe o ZIP da nuvem e confira o conteúdo. Repita sem gravar uma alteração e confirme que não surgiu uma segunda cópia.
 
-Após um reinício, o serviço também compara as datas dos saves e dos backups. Para perfis com envio ativo e backup automático habilitado, ele tenta recuperar alterações posteriores ao vínculo que ficaram sem ZIP. Essa verificação aguarda o fechamento do jogo e depende do relógio do console.
+Quem atualiza da versão 0.1 deve conferir os vínculos e reativar o envio. Não execute duas versões do serviço ao mesmo tempo.
 
-## Primeiro acesso
+## O que acontece ao fechar o jogo
 
-Você precisa de um PS5 com suporte a homebrew, do Prospero Manager com a API de saves disponível e de um celular ou computador na mesma rede local.
+- O serviço consulta o título em execução a cada segundo. Se a consulta falhar, aguarda uma leitura segura. No firmware de teste, ainda é necessário conferir qual código o sistema devolve sem um jogo aberto.
+- Ao detectar o fechamento ou troca de título, verifica o tamanho e a data dos arquivos do perfil. Aguarda **5 segundos por padrão**, ajustáveis de 1 a 120. Se o arquivo mudar durante a espera, a contagem recomeça.
+- O cliente cria o ZIP em disco, verifica se o jogo reabriu e compara os dados dos arquivos antes e depois da cópia. O SHA-256 do conteúdo identifica versões já enviadas. Os pares de arquivos de PS4 são verificados antes do envio.
+- O primeiro vínculo registra o estado dos saves. A rotina automática acompanha as próximas alterações. Também é possível solicitar uma cópia manual de um jogo.
+- Se a rede cair, o ZIP fica na fila do console. Após uma falha, o serviço aguarda um minuto antes de tentar novamente. Ele também verifica alterações periodicamente e compara o inventário salvo ao iniciar.
+- Depois de reiniciar o PS5, carregue o CloudSave novamente. O ELF não modifica a inicialização do console. Um reinício durante a gravação do jogo pode impedir a recuperação da última alteração.
 
-| Serviço | Endereço | Uso |
-| --- | --- | --- |
-| Prospero Manager | `http://IP-DO-PS5:7070` | Inventário e backups locais |
-| CloudSave | `http://IP-DO-PS5:7079` | Perfis, OneDrive e histórico |
-| Pareamento | `http://IP-DO-PS5:7079/tv` | Mostrar o QR em uma sessão autorizada |
+## Vincular uma conta
 
-1. Com o Prospero ativo, carregue o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/raw/refs/heads/main/dist/CloudSave.elf) pelo gerenciador de homebrew do console.
-2. No primeiro uso, o CloudSave tenta abrir a tela de pareamento na TV. Escaneie o QR Code ou abra o endereço da notificação no celular e digite o código de 12 caracteres.
-3. Confira os perfis. Em **Ajustes → Backup no Prospero**, confirme se deseja ativar a cópia local. Essa alteração vale para todos os jogadores e preserva os destinos e o tempo de espera do Prospero.
-4. Teste com um jogo antes de vincular a nuvem. Altere um save, feche o jogo e aguarde o ZIP aparecer no histórico do Prospero.
+Esta beta não inclui credenciais OAuth de produção. O responsável pela instalação cadastra um aplicativo de cada provedor que for utilizar. Cada jogador autoriza sua própria conta pelo código temporário oficial do provedor. A senha do jogador é digitada somente no site da Microsoft ou do Google.
 
-Os dois serviços precisam estar em execução. A versão 0.1 não altera a inicialização do PS5. Depois de um reinício, carregue ambos novamente ou use a inicialização automática do seu gerenciador após testar a estabilidade.
+### OneDrive pessoal
 
-## Configurar o OneDrive
+No [Microsoft Entra](https://entra.microsoft.com/), registre um aplicativo que aceite contas pessoais Microsoft. Habilite os [fluxos de cliente público](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration) e a permissão delegada do Graph `Files.ReadWrite.AppFolder`. O app solicita `offline_access` para renovar a sessão. Informe no painel apenas o ID público do aplicativo. Os arquivos ficam na [pasta do aplicativo](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder).
 
-### Registro do aplicativo
+### Google Drive
 
-Esta versão não inclui um ID de aplicativo Microsoft. O responsável pela instalação ou distribuição faz o registro uma vez. Os jogadores vinculam suas contas separadamente.
+No [Google Cloud Console](https://console.cloud.google.com/), habilite a API Google Drive, configure a tela de consentimento e crie um cliente OAuth do tipo **TVs e dispositivos com entrada limitada**. Em modo de teste, inclua a conta que fará o piloto como usuário de teste. Informe o ID e o segredo desse cliente dedicado nas configurações do console. O [fluxo de autorização por dispositivo](https://developers.google.com/identity/protocols/oauth2/limited-input-device) usa o escopo `drive.file`. Os ZIPs ficam na pasta **PS5 CloudSave** do Drive.
 
-1. No [Microsoft Entra](https://entra.microsoft.com/), crie um registro de aplicativo que aceite contas pessoais Microsoft.
-2. Em **Autenticação**, habilite os [fluxos de cliente público](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration) para permitir a entrada por código de dispositivo.
-3. Adicione a permissão delegada `Files.ReadWrite.AppFolder` do Microsoft Graph. Ela limita o acesso à [pasta do aplicativo](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder). O CloudSave solicita também `offline_access` para renovar a sessão.
-4. Copie o **ID do aplicativo (cliente)**. No painel, selecione **Configurar OneDrive** e cole esse ID público. Não crie nem envie um segredo de cliente.
+> [!IMPORTANT]
+> O painel local usa HTTP. Configure o segredo do Google preferencialmente no próprio PS5, em uma rede privada de confiança. Nunca use senhas pessoais, segredos de outros aplicativos ou credenciais de produção compartilhadas.
 
-### Vínculo por jogador
+## Privacidade e limites
 
-1. Selecione o perfil do PS5 e toque em **Vincular OneDrive → Gerar código**.
-2. Abra a página oficial da Microsoft, confira o nome do aplicativo e entre com a conta que receberá os saves. A senha é digitada somente na Microsoft.
-3. Volte ao painel e confirme **Ativar envio**. O primeiro envio inclui os ZIPs já disponíveis para esse perfil, inclusive os anteriores ao vínculo.
-4. Faça um teste com um save pequeno. Confira o histórico do painel, baixe o ZIP do OneDrive e valide seu conteúdo antes de depender dessa cópia.
+- O código de pareamento dá acesso administrativo a todos os perfis. Ele muda ao reiniciar o serviço. Não exponha a porta 7079 à internet. A comunicação com os provedores usa HTTPS com verificação de certificado.
+- O arquivo `/data/CloudSave/state.json` guarda a configuração, tokens e, se cadastrado, o segredo do cliente Google. Há restrição de permissões, sem criptografia em repouso. Programas privilegiados no console podem ler o arquivo. Não publique nem compartilhe a pasta.
+- Cada perfil usa um provedor por vez. Ao desvincular, a credencial local do perfil é removida. O histórico, os arquivos pendentes antigos, os testes locais e os backups enviados permanecem armazenados. Revogue o acesso também pelo provedor se necessário.
+- Mantenha espaço livre no PS5 e na nuvem. O cliente não apaga versões antigas automaticamente. Os arquivos preservam o vínculo original com o usuário e podem depender do console de origem.
+- Se um teste falhar, informe a versão do firmware, a etapa e a mensagem exibida. Oculte códigos, nomes de usuário, tokens e detalhes pessoais nas imagens.
 
-Os nomes dos ZIPs incluem o ID local do jogador, o ID do jogo e o hash do conteúdo. A versão atual não remove versões antigas da nuvem, não restaura saves e ainda não integra o Google Drive.
+## Desenvolvimento
 
-## Privacidade e armazenamento
-
-- **O código de acesso administra todos os perfis.** Ele muda a cada início do serviço. Mantenha-o privado e use **Sair deste aparelho** em navegadores compartilhados.
-- O painel usa HTTP na rede local. Use uma rede confiável e não exponha as portas 7070 e 7079 à internet. A comunicação com a Microsoft usa HTTPS com verificação de certificado.
-- O diretório `/data/CloudSave` guarda a fila, o histórico e a configuração. O arquivo `state.json` contém tokens de renovação com permissões restritas e **sem criptografia em repouso**. Aplicativos privilegiados podem lê-lo. Nunca publique esse arquivo.
-- Desvincular interrompe novos envios e remove a credencial local. O histórico, os ZIPs pendentes antigos e as cópias já enviadas permanecem armazenados. Para revogar o consentimento, use a conta Microsoft.
-- Monitore o espaço livre no console e no OneDrive. Os arquivos preservam o formato original do console e podem continuar vinculados à conta de origem.
-
-## Diagnóstico rápido
-
-| Sintoma | O que verificar |
-| --- | --- |
-| A porta 7079 não responde | Confira a notificação de início, o IP atual e se o celular está na mesma rede do PS5. |
-| O painel não mostra perfis | Abra o Prospero na porta 7070 e verifique se há saves na seção **Saves**. |
-| O código foi recusado | Use o código da inicialização mais recente. O código local e o da Microsoft são diferentes. |
-| O histórico está vazio | Confirme que o Prospero gerou um ZIP e que o envio está ativo no perfil correto. |
-| Um envio permanece pendente | Verifique a conexão, a data do console, o espaço disponível e o vínculo do OneDrive. |
-
-## Desenvolvimento e testes
-
-O [guia de compilação](native/README.md) detalha o SDK e as dependências. Para conferir o binário distribuído sem recompilar, execute `python qa/verify_elf.py dist/CloudSave.elf` na raiz do repositório.
-
-Para compilar e testar no Windows, siga esta ordem. Os testes de interface usam Chrome, Playwright, Pillow e zxing-cpp.
+O [guia nativo](native/README.md) descreve a compilação. Para verificar o ELF distribuído, execute `python qa/verify_elf.py dist/CloudSave.elf`. Para compilar, testar e montar os ZIPs no Windows, use Python 3.11 ou posterior e Chrome instalado.
 
 ```powershell
 python -m pip install certifi==2026.7.22 playwright pillow zxing-cpp
@@ -103,13 +81,4 @@ python qa/web_smoke.py --qr
 python package_release.py
 ```
 
-| Verificação | Resultado da versão 0.1 |
-| --- | --- |
-| Leitura do inventário pela API do Prospero | Validada com console real |
-| Isolamento de perfis, chaves de PS4, arquivos corrompidos e deduplicação | Testados com ZIPs sintéticos |
-| Interface responsiva e leitura dos dois QR Codes | Testadas em navegador com dados fictícios |
-| Autorização, fila offline, reinício do serviço e upload em blocos | Testados com respostas simuladas |
-| ELF, recursos web incorporados e certificados | Verificados estaticamente |
-| Execução nativa, recuperação após reinício do console e upload real | Pendentes de teste em hardware |
-
-Consulte os [componentes de terceiros](THIRD-PARTY.md) e a [licença da biblioteca TLS](native/mbedTLS-LICENSE.txt). Ao relatar um problema, informe as versões do console e do Prospero e remova códigos, tokens e dados pessoais das capturas.
+Os testes de serviço usam diretórios temporários e respostas HTTP simuladas. Eles cobrem perfis separados, espera com novas gravações, reabertura de jogo, fila offline, reinício, teste local e upload em blocos nos dois provedores. Consulte os [componentes de terceiros](THIRD-PARTY.md) e a [licença do TLS](native/mbedTLS-LICENSE.txt).

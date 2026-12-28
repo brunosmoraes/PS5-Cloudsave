@@ -61,12 +61,13 @@
         <svg width="38" height="33" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path fill="#87d7ff" d="M.7 21A10.7 10.7 0 0 1 10 10.4a12 12 0 0 1 22.9 3.3L19.7 20l-16 8a10 10 0 0 1-3-7Z"/><path fill="#446eff" d="M4 28c4 4 14 2 18-3l1.7-2c4-5 9-8 15-5a9 9 0 0 1-8 13H11a10.4 10.4 0 0 1-7-3Z"/><path fill="#fbfdff" d="M3.8 28c8-1 12-5 15-10 4-7 13-10 19.9 0-6-1-10 1-14 6-5 7-14 10-20.9 4Z"/></svg>
         CloudSave
       </div>
+      <div class="topTools"><label class="locale"><span id="localeCode" aria-hidden="true"></span><svg aria-hidden="true" class="ic"><use href="#down"/></svg><select id="language" aria-label="Idioma"><option value="pt-BR">Português (Brasil)</option><option value="en">English</option><option value="es">Español</option></select></label>
       <div class="toolbar" id="toolbar" hidden>
         <div class="connection"><span class="led" id="led"></span><span id="console">PS5</span></div>
         <button class="round" id="refreshBtn" title="Atualizar" aria-label="Atualizar"><svg class="ic"><use href="#refresh"/></svg></button>
         <button class="round" id="settingsBtn" title="Ajustes" aria-label="Ajustes"><svg class="ic"><use href="#gear"/></svg></button>
       </div>
-      <div id="brandTag"><svg class="ic"><use href="#gamepad"/></svg> PS5</div>
+      <div id="brandTag"><svg class="ic"><use href="#gamepad"/></svg> PS5</div></div>
     </div>
   </header>
   <main class="wrap">
@@ -74,7 +75,7 @@
       <div>
         <svg class="cloudArt"><use href="#cloud"/></svg>
         <h1 id="gateTitle">Conectando…</h1>
-        <p id="gateText" role="status">Buscando os perfis do console.</p>
+        <p id="gateText" role="status"></p>
         <button id="gateButton" class="primary" hidden>Configurar aqui</button>
       </div>
       <div id="pairing" hidden>
@@ -95,12 +96,19 @@
           <section class="hero" aria-labelledby="heroTitle">
             <svg class="cloudArt" aria-hidden="true"><use href="#cloud"/></svg>
             <div class="heroMain">
-              <span class="kicker"><svg class="ic"><use href="#drive"/></svg> OneDrive</span>
+              <div id="services" role="group">
+                <button id="onedrive" class="kicker"><svg class="ic"><use href="#drive"/></svg> OneDrive</button>
+                <button id="google" class="kicker"><svg class="ic" viewBox="0 0 32 28" stroke="none"><path fill="#58c988" d="M0 19 11 0l5 9-6 10Z"/><path fill="#ffd061" d="M11 0h10l11 19H22Z"/><path fill="#66a3ff" d="m0 19 5 9h22l5-9Z"/></svg> Google Drive</button>
+              </div>
               <h2 id="heroTitle"></h2>
               <p id="heroDesc"></p>
               <button id="action" class="primary"><span id="actionText"></span><svg class="ic"><use href="#arrow"/></svg></button>
             </div>
           </section>
+          <div class="backupActions">
+            <button class="secondary" id="manual" hidden></button>
+            <button class="secondary" id="localBackup" hidden></button>
+          </div>
           <section id="activity" aria-labelledby="historyTitle">
             <div class="historyHead"><h2 id="historyTitle">Últimos backups</h2><button id="more" class="link" hidden>Ver todos</button></div>
             <div id="rows"></div>
@@ -116,6 +124,6 @@
     <p class="error" role="alert" id="sheetError" hidden></p>
   </dialog>
   <div class="toast" role="status" id="toast" hidden></div>
-  <noscript>Ative o JavaScript para configurar o CloudSave.</noscript>
+  <noscript>Ative o JavaScript. Enable JavaScript. Activa JavaScript.</noscript>
 </body>
 </html>
