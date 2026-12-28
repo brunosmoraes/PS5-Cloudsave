@@ -13,7 +13,12 @@ enum {
     CS_MEDIA_WRITE = 104,        /* Failed to write or verify embedded files. */
     CS_MEDIA_INIT = 105,         /* Registration service unavailable. */
     CS_MEDIA_REGISTER = 106,     /* Registration rejected by system. */
-    CS_MEDIA_MARKER = 107        /* Registration receipt unreadable or unwritable. */
+    CS_MEDIA_MARKER = 107,       /* Registration receipt unreadable or unwritable. */
+    CS_MEDIA_IPMI_LIB = 108,     /* IPMI library unavailable. */
+    CS_MEDIA_APP_LIB = 109,      /* App installation library unavailable. */
+    CS_MEDIA_INIT_API = 110,     /* Missing initialization function. */
+    CS_MEDIA_REGISTER_API = 111, /* Missing single-title registration function. */
+    CS_MEDIA_TERM_API = 112      /* Missing termination function. */
 };
 int cs_install_media(void);
 

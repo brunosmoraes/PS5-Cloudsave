@@ -1,12 +1,14 @@
 # PS5 CloudSave · Test build
 
-[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.4](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.4)
+[Português](../README.md) · [Español](ES.md) · [Download v0.2.0-beta.5](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.5)
 
 CloudSave runs on the console. Choose OneDrive or Google Drive per profile. The built-in dashboard works in English, Brazilian Portuguese and Spanish. It uses your browser language and remembers your selection.
 
 > **Experimental.** The ELF and simulated flows have been tested locally. Hardware behavior on firmware 14.42 and uploads to real accounts are unverified. Keep an independent backup. There is no restore function in this build.
 
-**Start with CloudSave.elf.** It starts the service and requests a CloudSave tile under **Media**. After a console restart, run the service again before opening the tile. CloudSaveService.elf skips registration. CloudSaveCheck.elf only tests notifications.
+**Start with CloudSave.elf.** The service starts independently of the Media tile. To add the tile, run CloudSaveMedia.elf once. It requests registration of only the CloudSave title. If the system does not provide the single-title function, it reports error 111. After a console restart, launch only the service before opening the tile. CloudSaveCheck.elf only tests notifications.
+
+If you encounter error 111 on firmware 14.42, **CloudSaveMediaRescan.elf** provides an optional system-wide scan when individual title registration is unavailable. This may also register other pending applications. Run it only if you accept that effect. The regular service and single-title installer never request a global scan.
 
 1. Close all games and any previous CloudSave process. Check [SHA-256](../dist/SHA256SUMS) and run CloudSave.elf from your homebrew manager.
 2. Open **Media → CloudSave**. Choose **Set up on this screen** or scan the TV QR code. You can also open `http://PS5-IP:7079/` on the same trusted network and select **Show code on PS5**. Enter the three groups of four characters from the PS5 notification. The code grants access to all profiles and changes on service restart.
@@ -26,4 +28,4 @@ Use a trusted network. Local HTTP is unencrypted. Never forward port 7079 or sha
 
 ## Diagnostics
 
-Check `http://PS5-IP:7079/health` for version `0.2.0-beta.4`. The service reports `READY` separately from the tile. The `media` field shows `REGISTERED` after successful registration or `PRESENT` for previously registered files. For `ERROR`, report only the numeric `mediaError`. You can still request a notification from your phone, once every 30 seconds. If the main build fails to start, try CloudSaveService.elf alone. Never share the QR code, session code or state file.
+Check `http://PS5-IP:7079/health` for version `0.2.0-beta.5`. The service reports `READY` separately from the tile. The `media` field shows `REGISTERED` after successful registration or `PRESENT` for previously registered files. For `ERROR`, report only the numeric `mediaError`. You can still request a notification from your phone, once every 30 seconds. Never share the QR code, session code or state file.

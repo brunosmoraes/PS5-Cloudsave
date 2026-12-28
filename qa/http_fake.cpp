@@ -1,6 +1,7 @@
 // Exercise the actual HTTP parser and listener with synthetic, non-PS5 data.
 #define CLOUDSAVE_HTTP_TEST
 #include "../server.cpp"
+#include "../native/media_result.hpp"
 #include <iostream>
 #include <cassert>
 namespace cs {
@@ -22,6 +23,13 @@ extern "C" int cs_request(const char*,const char*,const char*,const void*,size_t
 extern "C" int cs_request_location(const char*,const char*,const char*,const void*,size_t,char*,size_t,char*,size_t){return -1;}
 int main(){
     using namespace cs;
+    assert(mediaResult("RESULT 0\n")==0);
+    assert(mediaResult("RESULT 0\nRESULT 1\n")==1);
+    assert(mediaResult("RESULT 0\nSTART\n")==2);
+    assert(mediaResult("RESULT 0\nRESULT 10")==2);
+    assert(mediaResult("RESULT 0\nRESULT 109\n")==109);
+    assert(mediaResult("RESULT 109x\n")==2);
+    assert(mediaResult("RESULT -1\n")==2);
 #ifdef _WIN32
     WSADATA init{};
     assert(!WSAStartup(MAKEWORD(2,2),&init));

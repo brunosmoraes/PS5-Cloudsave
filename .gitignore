@@ -3,6 +3,8 @@
 /native/CloudSave.elf
 /native/CloudSaveCheck.elf
 /native/CloudSaveService.elf
+/native/CloudSaveMedia.elf
+/native/CloudSaveMediaRescan.elf
 /native/.cache/
 /qa/.deps/
 /qa/screenshots/

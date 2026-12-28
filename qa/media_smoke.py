@@ -38,10 +38,16 @@ with tempfile.TemporaryDirectory() as tmp:
     apps.mkdir(parents=True)
     run(101)
     state.mkdir(parents=True)
-    run(105)
+    for code in (108, 109, 110, 111, 112, 105):
+        run(code)
+        assert not sys.parent.exists() and not receipt.exists()
+    run(106)
     assert (sys / "param.json").read_bytes() == param
     assert (sys / "icon0.png").read_bytes() == icon
-    run(106)
+    for code in (108, 109, 110, 111, 112, 105):
+        run(code)
+        assert (sys / "param.json").read_bytes() == param
+        assert (sys / "icon0.png").read_bytes() == icon
     assert not receipt.exists()
     run(0)
     run(1)
@@ -56,6 +62,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not (sys / "icon0.png").exists()
     sys.parent.rename(apps / "collision")
     # The user removed the old title. Do not rely on a stale receipt.
+    run(109)
+    assert receipt.is_file() and not sys.parent.exists()
     run(106)
     assert not receipt.exists()
     run(0)
@@ -65,9 +73,23 @@ with tempfile.TemporaryDirectory() as tmp:
     receipt.write_bytes(b"foreign")
     run(107)
     assert receipt.read_bytes() == b"foreign"
+    # The opt-in installer uses system discovery only when per-title registration is absent.
+    separate=base/"opt-in"
+    (separate/"user/app").mkdir(parents=True)
+    (separate/"data/CloudSave").mkdir(parents=True)
+    opt=base/"rescan.exe"
+    subprocess.run([cc, *flags, "-std=gnu11", "-Wall","-Wextra","-DCLOUDSAVE_MEDIA_RESCAN=1","-I",base,
+                    root/"qa/media_fake.c","-o",opt],cwd=base,check=True)
+    for code in (111, 112, 105, 106, 0, 1):
+        subprocess.run([opt,str(code),"no-title"],cwd=separate,check=True,timeout=5)
+        if code in (111,112,105):
+            assert not (separate/"user/app/CSAV07079").exists()
+    (separate/"user/app/CSAV07079").rename(separate/"user/app/saved")
+    subprocess.run([opt,"0"],cwd=separate,check=True,timeout=5)
+    print("PASS: system rescan is separate, fallback only, retriable and idempotent")
     if os.name != "nt":
         receipt.unlink()
         sys.parent.rename(apps / "saved")
         sys.parent.symlink_to(apps / "other", target_is_directory=True)
         run(102)
-    print("PASS: Media manifest, exact title, startup failures, retry, existing tile, deletion, collision and receipt")
+    print("PASS: Media manifest, optional libraries and symbols, native trace codes, retry, existing tile, deletion, collision and receipt")

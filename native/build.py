@@ -58,13 +58,14 @@ for sub in ["include", "library", "3rdparty/everest/include", "3rdparty/everest/
             "3rdparty/everest/include/everest/kremlib", "3rdparty/p256-m/p256-m/include",
             "3rdparty/p256-m/p256-m/include/p256-m", "3rdparty/p256-m/p256-m_driver_interface"]:
     flags += ["-I"+str(TLS/sub)]
-def compile_one(src):
+def compile_one(src, rescan=False):
     cpp = src.suffix == ".cpp"
     opts = (["-std=c++20", "-fexceptions", "-frtti", "-Wall", "-Wframe-larger-than=16384",
             "-isystem", str(sdk/"include/c++/v1")] if cpp else ["-std=gnu11"])
     opts += ["-isystem",str(sdk/"include")]
-    obj = cache/("dfcd88c-"+src.name+".o")
-    if cpp or src.name=="media.c" or not obj.exists() or obj.stat().st_mtime < max(p.stat().st_mtime for p in [src,Path(__file__),Path("cs_tls.h")]):
+    if rescan:opts.append("-DCLOUDSAVE_MEDIA_RESCAN=1")
+    obj = cache/("dfcd88c-"+("rescan-" if rescan else "")+src.name+".o")
+    if cpp or src.name in ("media.c","media_main.c") or not obj.exists() or obj.stat().st_mtime < max(p.stat().st_mtime for p in [src,Path(__file__),Path("cs_tls.h")]):
         proc = subprocess.run(flags + opts + ["-c",str(src),"-o",str(obj)],capture_output=True)
         if proc.stderr: sys.stderr.buffer.write(proc.stderr)
         if proc.returncode: raise SystemExit("Error: "+str(src))
@@ -102,9 +103,14 @@ link = [ld, "-m","elf_x86_64","-pie","-T", str(SDK/"ldscripts/elf_x86_64.x"),"--
 def finish(name,additional):
     subprocess.run(link+additional+["-o",name],check=True)
     print(name,Path(name).stat().st_size,hashlib.sha256(Path(name).read_bytes()).hexdigest())
-# Service-only fallback has no installation API dependencies.
-finish("CloudSaveService.elf",[compile_one(Path("media_off.c"))])
-finish(out,[compile_one(Path("media.c")),"-lSceIpmi","-lSceAppInstUtil"])
+# The HTTP service must start without any installation APIs or artwork.
+finish(out,[])
+# Keep the Media installer small and independent of the server, TLS and cloud.
+for media,rescan in (("CloudSaveMedia.elf",False),("CloudSaveMediaRescan.elf",True)):
+    media_link=link[:link.index(objects[0])]+[compile_one(Path("media_main.c"),rescan),compile_one(Path("media.c"),rescan),
+        str(lib/"crt1.o"),"-ldl","-lc","-lkernel_sys","-lSceLibcInternal","-lSceNet","-o",media]
+    subprocess.run(media_link,check=True)
+    print(media,Path(media).stat().st_size,hashlib.sha256(Path(media).read_bytes()).hexdigest())
 
 # Keep the minimal notification check independent of the web and cloud modules.
 probe="CloudSaveCheck.elf"

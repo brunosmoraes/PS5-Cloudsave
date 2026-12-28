@@ -1,12 +1,14 @@
 # PS5 CloudSave · Versión de prueba
 
-[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.4](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.4)
+[Português](../README.md) · [English](EN.md) · [Descargar v0.2.0-beta.5](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.5)
 
 CloudSave funciona en la consola. Cada perfil puede elegir OneDrive o Google Drive. El panel detecta el idioma del navegador y recuerda tu selección de español, portugués de Brasil o inglés.
 
 > **Experimental.** La compilación y las pruebas simuladas se realizaron en un entorno local. Falta confirmar la ejecución con el firmware 14.42 y los envíos a cuentas reales. Conserva una copia independiente. Esta versión no restaura partidas.
 
-**Empieza con CloudSave.elf.** Inicia el servicio y solicita el registro de CloudSave en **Multimedia**. Tras reiniciar la consola, vuelve a ejecutar el servicio antes de abrir el icono. CloudSaveService.elf omite el registro. CloudSaveCheck.elf solo prueba las notificaciones.
+**Empieza con CloudSave.elf.** El servicio funciona independientemente del icono de Multimedia. Para agregar el icono, ejecuta CloudSaveMedia.elf una vez. Solo solicita registrar CloudSave y devuelve el error 111 si el sistema no ofrece la función de registro individual. Tras reiniciar la consola, ejecuta solo el servicio antes de abrir el icono. CloudSaveCheck.elf solo prueba las notificaciones.
+
+Si aparece el error 111 en el firmware 14.42, **CloudSaveMediaRescan.elf** ofrece un registro general del sistema cuando falta la función individual. Esto puede registrar otras aplicaciones pendientes. Ejecútalo solo si aceptas ese efecto. El servicio y el instalador individual nunca solicitan el registro general.
 
 1. Cierra los juegos y cualquier versión anterior del servicio. Comprueba el [SHA-256](../dist/SHA256SUMS) y ejecuta CloudSave.elf con tu gestor de homebrew.
 2. Abre **Multimedia → CloudSave**. Elige **Configurar en esta pantalla** o escanea el QR del televisor. También puedes abrir `http://IP-DE-LA-PS5:7079/` en la misma red privada y pulsar **Mostrar código en la PS5**. Introduce los tres grupos de cuatro caracteres de la notificación. El código permite administrar todos los perfiles y cambia al reiniciar el servicio.
@@ -26,4 +28,4 @@ Usa una red de confianza. El panel local utiliza HTTP sin cifrado. No expongas e
 
 ## Diagnóstico
 
-Abre `http://IP-DE-LA-PS5:7079/health` y comprueba la versión `0.2.0-beta.4`. El estado `READY` indica que el servicio está disponible. El campo `media` muestra `REGISTERED` tras registrar el icono o `PRESENT` si ya existía. Si aparece `ERROR`, indica solo el número de `mediaError`. Puedes volver a solicitar la notificación desde tu móvil cada 30 segundos. Si el programa no arranca, prueba CloudSaveService.elf por separado. No compartas el código, el QR ni el archivo de estado.
+Abre `http://IP-DE-LA-PS5:7079/health` y comprueba la versión `0.2.0-beta.5`. El estado `READY` indica que el servicio está disponible. El campo `media` muestra `REGISTERED` tras registrar el icono o `PRESENT` si ya existía. Si aparece `ERROR`, indica solo el número de `mediaError`. Puedes volver a solicitar la notificación desde tu móvil cada 30 segundos. No compartas el código, el QR ni el archivo de estado.
