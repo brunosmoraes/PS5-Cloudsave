@@ -30,7 +30,7 @@ struct Runtime {
     }
     J health() const {
         const int media=cs_media_status();
-        return {{"app","CloudSave"},{"version","0.2.0-beta.5"},{"stage",stage},{"code",error},
+        return {{"app","CloudSave"},{"version","0.2.0-beta.6"},{"stage",stage},{"code",error},
                 {"media",media==0?"REGISTERED":media==1?"PRESENT":media==2?"PENDING":media==3?"NOT_INSTALLED":"ERROR"},
                 {"mediaError",media>=0 && media<=3?0:media}};
     }

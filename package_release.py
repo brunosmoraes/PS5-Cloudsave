@@ -7,7 +7,7 @@ root=Path(__file__).resolve().parent
 subprocess.run([sys.executable,root/'qa/verify_elf.py'],check=True)
 out=root/'release'
 out.mkdir(exist_ok=True)
-version='0.2.0-beta.5'
+version='0.2.0-beta.6'
 binaries=['native/CloudSave.elf','native/CloudSaveMedia.elf','native/CloudSaveMediaRescan.elf','native/CloudSaveCheck.elf']
 def hashes(paths):
     return ''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in paths).encode()
@@ -30,6 +30,7 @@ bundle(sources,common+[
     'native/media.c','native/media.h','native/media_main.c','native/media_trace.h','native/media_result.hpp','native/media/icon0.png',
     'native/render_icon.py','qa/media_fake.c','qa/media_smoke.py',
     'server.cpp','archive.hpp','service.hpp','cloud.hpp','sync.hpp','watch.hpp','embed.py','package_release.py',
+    'native/state_store.hpp','qa/storage_fake.cpp','qa/storage_smoke.py',
     'native/build.py','native/check.c','native/main.cpp','native/console.hpp','native/console.cpp','native/console_test.cpp','native/entropy.hpp','native/entropy_test.cpp','native/listener.hpp','native/cs_tls.h','native/transport.cpp','native/transport.h',
     'web/app.js','web/index.html','web/style.css','web/qr.js',
     'vendor/json.hpp','vendor/miniz.c','vendor/miniz.h','vendor/picosha2.h','vendor/PicoSHA2-LICENSE',

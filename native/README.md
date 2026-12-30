@@ -41,6 +41,12 @@ O executável opcional **CloudSaveMediaRescan.elf** é compilado separadamente. 
 
 Se o IPv4 ainda não estiver disponível, a tela exibe o código e oferece **Tentar novamente**. As notificações de pareamento seguem o idioma do sistema entre português, espanhol e inglês.
 
+## Vínculo e diagnóstico
+
+O POST autenticado a `/api/checkCloud` solicita uma verificação de quatro endereços fixos pelo console. A tarefa de autorização consulta um destino por vez, dando prioridade às trocas de código já agendadas. Sem enviar credenciais, o teste aceita HTTP 2xx, 400, 401 ou 403 após a validação TLS. A resposta resumida fica em memória, no campo `cloudCheck` de `/api/status`. O teste não gera códigos, não grava arquivos e não muda o DNS. O tempo de espera pode aumentar se a resolução de nomes do sistema demorar.
+
+A resposta de `/api/client` valida o formato e confirma a gravação. O POST a `/api/link` inicia o fluxo de dispositivo. Cada tentativa recebe um número para que o cancelamento em outra tela não interrompa um vínculo mais recente. Erros do provedor e de rede são convertidos em identificadores locais. O painel não recebe o segredo do cliente, o código privado do dispositivo nem os tokens. O serviço grava cada atualização em um arquivo privado exclusivo e sincroniza o conteúdo antes de substituir o estado anterior.
+
 ## Consulta de jogos e usuários
 
 O programa solicita o ID do aplicativo ao serviço de sistema do console. Com um ID positivo, o programa consulta o título e impede a cópia dos saves do próprio título enquanto ele está em execução. Um erro, uma mudança de aplicativo durante a leitura ou um título ilegível também adiam a cópia. A versão atual considera o console ocioso quando duas consultas retornam zero. É preciso confirmar esse valor no firmware de destino. A função lastAppId() fornece o último ID para diagnóstico. O perfil é identificado pelo ID local hexadecimal e o nome é consultado no serviço de usuários. Em caso de falha na consulta do nome, a interface usa o ID como identificação.

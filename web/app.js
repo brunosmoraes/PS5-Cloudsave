@@ -39,10 +39,45 @@ $('language').onchange=event=>{
   start();
   if(old&&$('signIn')) $('signIn').querySelector('input').value=old;
 };
+const cloudHosts={
+  googleLogin:'oauth2.googleapis.com', googleDrive:'www.googleapis.com',
+  msLogin:'login.microsoftonline.com', msDrive:'graph.microsoft.com'
+};
+function blockedDNS(login,drive){
+  return t(
+    'O DNS do PS5 retornou 0.0.0.0. Confira se algum filtro de DNS bloqueia '+login+' ou '+drive+'.',
+    'The PS5 DNS lookup returned 0.0.0.0. Check whether a DNS filter blocks '+login+' or '+drive+'.',
+    'El DNS de la PS5 devolvió 0.0.0.0. Comprueba si algún filtro DNS bloquea '+login+' o '+drive+'.'
+  );
+}
 function notice(code){
   const messages={
     auth_expired:t('O código expirou. Gere outro.','Code expired. Generate a new one.','Código caducado. Genera otro.'),
     auth_failed:t('Falha na autorização. Confira os dados do aplicativo e as permissões.','Authorization failed. Check app credentials and permissions.','Error de autorización. Comprueba los datos de la aplicación y los permisos.'),
+    google_api_key:t('Você colou uma chave de API. No Google Cloud, copie o ID e o segredo de um cliente OAuth para TVs.','You pasted an API key. In Google Cloud, copy the ID and secret of an OAuth client for TVs.','Pegaste una clave de API. En Google Cloud, copia el ID y el secreto de un cliente OAuth para TV.'),
+    google_client:t('Cole o ID do cliente OAuth para TVs. Ele termina em .apps.googleusercontent.com.','Paste the OAuth client ID for TVs. It ends in .apps.googleusercontent.com.','Pega el ID del cliente OAuth para TV. Termina en .apps.googleusercontent.com.'),
+    google_secret:t('Copie o segredo do mesmo cliente OAuth do Google. Confira se o valor está completo e sem espaços.','Copy the secret from the same Google OAuth client. Check for missing characters or spaces.','Copia el secreto del mismo cliente OAuth de Google. Comprueba que esté completo y sin espacios.'),
+    ms_client:t('No Microsoft Entra, copie o ID do aplicativo (cliente). Ele tem 36 caracteres, incluindo os quatro hífens.','In Microsoft Entra, copy the Application (client) ID. It has 36 characters, including four hyphens.','En Microsoft Entra, copia el ID de aplicación (cliente). Tiene 36 caracteres, incluidos los cuatro guiones.'),
+    storage_open:t('O PS5 não conseguiu abrir o arquivo de configuração. Verifique as permissões da pasta do CloudSave.','The PS5 could not open the settings file. Check the CloudSave folder permissions.','La PS5 no pudo abrir el archivo de configuración. Revisa los permisos de la carpeta de CloudSave.'),
+    storage_write:t('O PS5 não conseguiu gravar os ajustes. Confira o espaço livre no console.','The PS5 could not write the settings. Check free space on the console.','La PS5 no pudo escribir los ajustes. Comprueba el espacio libre en la consola.'),
+    storage_sync:t('O PS5 não conseguiu confirmar a gravação. Verifique o armazenamento do console e tente de novo.','The PS5 could not confirm the write. Check console storage and try again.','La PS5 no pudo confirmar la escritura. Revisa el almacenamiento de la consola y vuelve a intentarlo.'),
+    storage_commit:t('O PS5 não conseguiu substituir o arquivo de configuração. Confira as permissões e tente novamente.','The PS5 could not replace the settings file. Check permissions and try again.','La PS5 no pudo reemplazar el archivo de configuración. Revisa los permisos y vuelve a intentarlo.'),
+    auth_client:t('O serviço recusou os dados do aplicativo. Confira o ID, o tipo de cliente e, no Google, o segredo do mesmo cliente.','The provider rejected the app credentials. Check the ID, client type and, for Google, the matching client secret.','El servicio rechazó las credenciales. Comprueba el ID, el tipo de cliente y, para Google, el secreto del mismo cliente.'),
+    auth_scope:t('O serviço recusou as permissões solicitadas. Revise as permissões do aplicativo para acessar os arquivos.','The provider rejected the requested permissions. Review the app’s file access permissions.','El servicio rechazó los permisos solicitados. Revisa los permisos de acceso a archivos de la aplicación.'),
+    auth_denied:t('Acesso negado. Confira se a conta pode usar o aplicativo e autorize o acesso com um novo código.','Access denied. Check that your account can use the app and approve access with a new code.','Acceso denegado. Comprueba que tu cuenta pueda usar la aplicación y autoriza el acceso con un código nuevo.'),
+    auth_link:t('O serviço retornou um link de autorização inválido. Gere outro código.','The provider returned an invalid authorization link. Generate a new code.','El servicio devolvió un enlace de autorización no válido. Genera otro código.'),
+    auth_slow:t('O serviço pediu uma pausa. Aguarde alguns minutos antes de tentar novamente.','The provider requested a pause. Wait a few minutes before trying again.','El servicio solicitó una pausa. Espera unos minutos antes de volver a intentarlo.'),
+    auth_refresh:t('Não foi possível manter o acesso à conta. Vincule a conta novamente e autorize o acesso contínuo.','CloudSave could not keep access to the account. Link it again and allow continued access.','CloudSave no pudo mantener el acceso a la cuenta. Vuelve a vincularla y autoriza el acceso continuo.'),
+    auth_public:t('No Microsoft Entra, abra Autenticação e ative “Permitir fluxos de cliente público”. Depois, gere outro código.','In Microsoft Entra, open Authentication and enable “Allow public client flows”. Then generate a new code.','En Microsoft Entra, abre Autenticación y activa “Permitir flujos de cliente público”. Luego genera otro código.'),
+    auth_http:t('O serviço de autorização retornou um erro. Aguarde um momento e tente de novo.','The authorization service returned an error. Wait a moment and try again.','El servicio de autorización devolvió un error. Espera un momento y vuelve a intentarlo.'),
+    net_dns:t('O PS5 não conseguiu localizar o serviço. Confira o DNS do console e os filtros da rede.','The PS5 could not resolve the service address. Check the console’s DNS and network filters.','La PS5 no pudo resolver la dirección del servicio. Revisa el DNS de la consola y los filtros de red.'),
+    net_google_zero:blockedDNS(cloudHosts.googleLogin,cloudHosts.googleDrive),
+    net_ms_zero:blockedDNS(cloudHosts.msLogin,cloudHosts.msDrive),
+    net_connect:t('O PS5 não conseguiu se conectar ao serviço. Confira se a rede permite acesso à internet pelo console.','The PS5 could not reach the service. Check that the network allows the console to access the internet.','La PS5 no pudo conectarse al servicio. Comprueba que la red permita el acceso a internet desde la consola.'),
+    net_tls:t('O PS5 não conseguiu iniciar uma conexão segura. Confira a data, a hora e os filtros da rede.','The PS5 could not start a secure connection. Check the date, time and network filters.','La PS5 no pudo iniciar una conexión segura. Revisa la fecha, la hora y los filtros de red.'),
+    net_clock:t('Confira a data, a hora e o fuso horário do PS5 e tente novamente.','Check the PS5 date, time and time zone, then try again.','Revisa la fecha, la hora y la zona horaria de la PS5 y vuelve a intentarlo.'),
+    net_cert:t('O PS5 não conseguiu validar o certificado do serviço. Confira a data do console e os filtros HTTPS da rede.','The PS5 could not verify the service certificate. Check the console date and network HTTPS filters.','La PS5 no pudo validar el certificado del servicio. Comprueba la fecha de la consola y los filtros HTTPS de la red.'),
+    net_io:t('A conexão com o serviço foi interrompida. Confira a rede do PS5 e tente de novo.','The connection to the service was interrupted. Check the PS5 network and try again.','Se interrumpió la conexión con el servicio. Revisa la red de la PS5 y vuelve a intentarlo.'),
     linked:t('Conta vinculada. Ative o envio para o perfil escolhido.','Account linked. Enable uploads for the selected profile.','Cuenta vinculada. Activa las subidas para el perfil elegido.'),
     network:t('Confira a conexão com a internet.','Check your internet connection.','Comprueba tu conexión a internet.'),
     queue:t('Há envios pendentes.','Uploads are pending.','Hay subidas pendientes.'),
@@ -69,6 +104,7 @@ const providers={onedrive:'OneDrive',google:'Google Drive'};
 const choicesByProfile=new Map();
 function providerOf(p){
   if(p?.linked) return p.provider==='Google Drive'?'google':'onedrive';
+  if(p?.pendingLink) return p.pendingLink.provider;
   return choicesByProfile.get(p?.id) || (state.googleReady&&!state.cloudReady?'google':'onedrive');
 }
 function ready(service){return service==='google'?state.googleReady:state.cloudReady;}
@@ -83,7 +119,7 @@ const localTV = () => isTV() && location.hostname === '127.0.0.1';
 const tokenFormat = /^[A-Z0-9]{12}$/;
 let key = localTV() ? '' : location.hash.slice(1).toUpperCase();
 let state, selected, pending = false, showingAll = false, currentRequest = 0;
-let expiresTimer, toastTimer, refreshTimer, linkFor;
+let expiresTimer, toastTimer, refreshTimer, linkFor, cloudWatch, cloudTimeout;
 if (location.hash) history.replaceState(null, '', location.pathname);
 try {
   if (!key && !localTV()) key = sessionStorage.getItem(tokenKey) || '';
@@ -340,6 +376,11 @@ function error(text) {
   const el = sheet.open ? $('sheetError') : $('alert');
   el.hidden = false;
   el.textContent = text;
+  if (sheet.open) el.scrollIntoView({block:'nearest'});
+}
+function scheduleRefresh(){
+  clearTimeout(refreshTimer);
+  if (state && key) refreshTimer=setTimeout(refresh,cloudWatch ? 2500 : linkFor ? 3800 : 25000);
 }
 async function refresh() {
   clearTimeout(refreshTimer);
@@ -351,9 +392,24 @@ async function refresh() {
     if (!Array.isArray(result.profiles) || !result.console) throw new Error(t("Dados do console indisponíveis.","Console data unavailable.","Datos de la consola no disponibles."));
     const previous = state;
     state = result;
-    if (linkFor && state.profiles.some(p=>p.id===linkFor && p.linked)) {
-      sheet.close();
-      flash(t("Conta vinculada.","Account linked.","Cuenta vinculada."));
+    if (cloudWatch && sheet.open) cloudWatch(state.cloudCheck);
+    if (linkFor && sheet.open) {
+      const {id,provider,generation}=linkFor, profile=state.profiles.find(p=>p.id===id);
+      const failure=profile?.linkError ?? state.linkError;
+      if (profile?.linked) {
+        stopLink();
+        sheet.close();
+        flash(t("Conta vinculada.","Account linked.","Cuenta vinculada."));
+      } else if (failure?.id===id && failure.provider===provider && failure.error) {
+        stopLink();
+        if (profile) linkIntro(profile,provider);
+        else dialog(linkTitle(provider));
+        error(notice(failure.error));
+      } else if (generation!=null && (profile?.pendingLink?.generation!==generation || profile.pendingLink.provider!==provider)) {
+        stopLink();
+        sheet.close();
+        flash(t('Este código não está mais ativo.','This code is no longer active.','Este código ya no está activo.'));
+      }
     }
     if (!previous || JSON.stringify(previous)!==JSON.stringify(result) || $('alert').dataset.failure) render();
   } catch (e) {
@@ -369,7 +425,7 @@ async function refresh() {
   } finally {
     if (request===currentRequest) {
       $('refreshBtn').disabled = false;
-      if (state && key) refreshTimer=setTimeout(refresh,linkFor ? 3800 : 25000);
+      scheduleRefresh();
     }
   }
 }
@@ -379,14 +435,21 @@ async function submit(source, path, data, message, onComplete) {
   $('sheetError').hidden = true;
   try {
     const result = await api(path,data);
-    if (!source.isConnected || !key || (!sheet.open && body.contains(source))) return;
+    if (!key) return;
+    if (!source.isConnected || (!sheet.open && body.contains(source))) {
+      if (path==='link'||path==='cancelLink') await refresh();
+      return;
+    }
     if (onComplete) onComplete(result);
     else {
-      if (sheet.open) sheet.close();
+      if (sheet.open && body.contains(source)) sheet.close();
       flash(message);
     }
     await refresh();
-  } catch (e) { if (key) error(e.message); }
+  } catch (e) {
+    if (key) error(e.message);
+    if (key && path==='cancelLink') await refresh();
+  }
   finally { pending = source.disabled = false; }
 }
 
@@ -482,8 +545,8 @@ function render() {
   const provider=providerOf(profile), service=providers[provider];
   for (const id of Object.keys(providers)) {
     const el=$(id);
-    el.hidden=!profile || (profile.linked&&id!==provider);
-    el.disabled=!!profile?.linked;
+    el.hidden=!profile || ((profile.linked||!!profile.pendingLink)&&id!==provider);
+    el.disabled=!!(profile?.linked||profile?.pendingLink);
     el.setAttribute('aria-pressed',String(id===provider));
     el.onclick=()=>{choicesByProfile.set(profile.id,id); render();};
   }
@@ -495,6 +558,9 @@ function render() {
   const manage=t('Gerenciar backup','Manage backups','Gestionar copias');
   if (state.message==='startup') hero(t('Diagnóstico','Diagnostics','Diagnóstico'),notice('startup'),$('refreshBtn').title,refresh);
   else if (!profile) hero(t('Nenhum perfil','No profiles','Sin perfiles'),ps.online?t('Abra um jogo e crie um save para começar.','Start a game and save your progress to get started.','Abre un juego y guarda una partida para empezar.'):notice('offline'),$('refreshBtn').title,refresh);
+  else if (!profile.linked&&profile.pendingLink) hero(t('Vínculo pendente','Pending authorization','Vinculación pendiente'),
+    t('Conclua a autorização no ','Finish signing in to ','Completa la autorización en ')+service+t(' com o código gerado ou cancele para reconfigurar o aplicativo.',' with the code you received, or cancel to change the app settings.',' con el código generado o cancela para cambiar los ajustes de la aplicación.'),
+    cancelLinkTitle(),e=>cancelLink(e.currentTarget,profile.id,profile.pendingLink));
   else if (!profile.linked&&!ready(provider)) hero(t('Configure sua conta','Set up your account','Configura tu cuenta'),t('Cadastre o aplicativo para conectar sua conta ao ','Register the app to connect your account to ','Registra la aplicación para conectar tu cuenta a ')+service+'.',openSetup(provider),()=>setupClient(provider));
   else if (!profile.linked) hero(t('Conecte sua conta','Connect your account','Conecta tu cuenta'),t('Guarde os saves de ','Back up saves for ','Guarda las partidas de ')+nameOf(profile)+t(' no ',' on ',' en ')+service+'.',linkTitle(provider),()=>linkIntro(profile,provider));
   else if (!profile.enabled) hero(t('Envio pausado','Uploads paused','Subidas en pausa'),nameOf(profile)+t(' está vinculado ao ',' is linked to ',' está vinculado a ')+service+'.',t('Ativar envio','Enable uploads','Activar subidas'),()=>enable(profile));
@@ -528,7 +594,11 @@ $('more').onclick=()=>{showingAll=!showingAll;historyRows();};
 $('refreshBtn').onclick=refresh;
 $('settingsBtn').onclick=settings;
 $('closeBtn').onclick=()=>sheet.close();
-sheet.onclose=()=>{clearInterval(expiresTimer);linkFor=null;body.replaceChildren();};
+function stopLink(){
+  clearInterval(expiresTimer);
+  linkFor=null;
+}
+sheet.onclose=()=>{stopLink();stopCloudWatch();body.replaceChildren();};
 function dialog(title,...children){
   $('sheetTitle').textContent=title;
   $('sheetError').hidden=true;
@@ -577,6 +647,7 @@ function enable(p){
 function settings(){
   const p=current(), automatic=state.console.automatic, items=[];
   if(p) items.push(account(p));
+  if(p?.pendingLink&&!p.linked) items.push(cancelLinkButton(p.id,p.pendingLink));
   items.push(toggle(t('Backup automático','Automatic backups','Copias automáticas'),t('Vale para todos os perfis do PS5.','Applies to all PS5 profiles.','Afecta a todos los perfiles de la PS5.'),automatic,()=>confirmAutomatic(!automatic)));
   items.push(button(t('Espera após fechar o jogo','Delay after closing a game','Espera al cerrar el juego')+' · '+(state.console.settleSeconds??5)+' s','secondary',()=>confirmAutomatic(automatic,true)));
   if(p?.linked){
@@ -589,12 +660,101 @@ function settings(){
   for(const id of Object.keys(providers)){
     if(!ready(id)) items.push(button(openSetup(id),'secondary',()=>setupClient(id)));
     else {
-      if(p&&!p.linked) items.push(button(linkTitle(id),'secondary',()=>linkIntro(p,id)));
-      if(!state.profiles.some(q=>q.linked&&providerOf(q)===id)) items.push(button(t('Editar aplicativo ','Edit app for ','Editar aplicación de ')+providers[id],'link',()=>setupClient(id)));
+      if(p&&!p.linked&&!p.pendingLink) items.push(button(linkTitle(id),'secondary',()=>linkIntro(p,id)));
+      items.push(...editClientControls(id));
     }
   }
+  items.push(button(testTitle(),'secondary',testConnection));
   items.push(button(t('Sair deste aparelho','Sign out on this device','Cerrar sesión en este dispositivo'),'link',()=>enter()));
   dialog($('settingsBtn').title,...items);
+}
+function testTitle(){return t('Testar conexão','Test connection','Probar conexión');}
+function stopCloudWatch(){
+  if(!cloudWatch) return;
+  cloudWatch=null;
+  clearTimeout(cloudTimeout);
+  scheduleRefresh();
+}
+function testConnection(){
+  const names={
+    googleLogin:t('Login do Google','Google sign-in','Acceso a Google'), googleDrive:providers.google,
+    msLogin:t('Login da Microsoft','Microsoft sign-in','Acceso a Microsoft'), msDrive:providers.onedrive
+  };
+  const list=node('div',null,'cloudResults');
+  list.setAttribute('role','status');
+  let rendered;
+  const startLabel=t('Iniciar teste','Start test','Iniciar prueba');
+  const start=button(startLabel,'primary',async()=>{
+    $('sheetError').hidden=true;
+    markRunning();
+    showResults(null);
+    try {
+      await api('checkCloud',{});
+      if(!sheet.open || !start.isConnected) return;
+      watch();
+      await refresh();
+    } catch(e) {
+      if(!sheet.open || !start.isConnected) return;
+      finish();
+      error(e.message);
+    }
+  });
+  function markRunning(){
+    start.disabled=true;
+    start.textContent=t('Testando no PS5…','Testing on PS5…','Probando en la PS5…');
+  }
+  function showResults(check){
+    const snapshot=JSON.stringify(check||null);
+    if(snapshot===rendered) return;
+    rendered=snapshot;
+    const failures=new Map(),rows=[];
+    for(const [id,name] of Object.entries(names)){
+      const row=node('div',null,'cloudTarget'), target=node('div');
+      const result=check?.results?.[id];
+      target.append(node('strong',name),node('small',cloudHosts[id]));
+      const status=node('span',check?.running===false?t('Sem resultado','No result','Sin resultado'):t('Aguardando','Waiting','En espera'));
+      if(result==='ok'){
+        status.className='good';
+        status.textContent='HTTPS OK';
+      } else if(result){
+        const message=notice(result);
+        if(!failures.has(message)) failures.set(message,t('Falha ','Error ','Error ')+(failures.size+1));
+        status.className='bad';
+        status.textContent=failures.get(message);
+      }
+      row.append(target,status);
+      rows.push(row);
+    }
+    for(const [message,label] of failures) rows.push(node('p',label+' · '+message,'bad'));
+    list.replaceChildren(...rows);
+  }
+  function finish(){
+    stopCloudWatch();
+    start.disabled=false;
+    start.textContent=t('Testar novamente','Test again','Volver a probar');
+  }
+  function watch(){
+    cloudWatch=check=>{
+      if(!check) return;
+      showResults(check);
+      if(check.running===false) finish();
+    };
+    cloudTimeout=setTimeout(()=>{
+      finish();
+      error(t('O teste levou mais de dois minutos. Tente novamente.','The test took more than two minutes. Try again.','La prueba tardó más de dos minutos. Vuelve a intentarlo.'));
+    },120000);
+  }
+  dialog(testTitle(),node('p',t(
+    'O PS5 testa a conexão sem usar dados da conta nem enviar saves. “HTTPS OK” confirma apenas o acesso ao endereço.',
+    'The PS5 tests the connection without using account data or sending saves. “HTTPS OK” only confirms the address is reachable.',
+    'La PS5 prueba la conexión sin usar datos de la cuenta ni enviar partidas. “HTTPS OK” solo confirma el acceso a la dirección.'
+  )),start,list);
+  showResults(state.cloudCheck);
+  if(state.cloudCheck?.running){
+    markRunning();
+    watch();
+    refresh();
+  }
 }
 function confirmAutomatic(enabled,edit=false){
   const delay=node('input');
@@ -606,33 +766,61 @@ function confirmAutomatic(enabled,edit=false){
       if(delay.reportValidity())submit(e.currentTarget,'automatic',{enabled,settleSeconds:delay.valueAsNumber},notice('saved'));
     }),button(t('Cancelar','Cancel','Cancelar'),'secondary',()=>sheet.close()));
 }
+function editClientControls(provider){
+  if(state.profiles.some(p=>(p.linked||p.pendingLink)&&providerOf(p)===provider)) return [];
+  return [button(t('Editar aplicativo do ','Edit app for ','Editar aplicación de ')+providers[provider],'link',()=>setupClient(provider))];
+}
 function setupClient(provider){
   const google=provider==='google',input=node('input'),secret=node('input');
-  Object.assign(input,{id:'clientId',placeholder:google?'…apps.googleusercontent.com':'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',maxLength:google?255:36,autocomplete:'off',spellcheck:false});
-  Object.assign(secret,{id:'clientSecret',type:'password',maxLength:256,autocomplete:'off',spellcheck:false});
-  const intro=google?t('No Google Cloud, crie um cliente OAuth para TVs e dispositivos com entrada limitada. Use o ID e o segredo do cliente. Nunca informe sua senha do Google.','In Google Cloud, create an OAuth client for TVs and limited input devices. Use the client ID and secret. Never enter your Google password.','En Google Cloud, crea un cliente OAuth para televisores y dispositivos con entrada limitada. Usa el ID y el secreto del cliente. Nunca introduzcas tu contraseña de Google.'):t('Use o ID público do aplicativo registrado no Microsoft Entra. Nunca informe senha ou segredo do aplicativo Microsoft.','Use the public application ID registered in Microsoft Entra. Never enter a password or Microsoft app secret.','Usa el ID público de la aplicación registrada en Microsoft Entra. Nunca introduzcas una contraseña ni el secreto de la aplicación de Microsoft.');
+  // Validate whole values on save. A maxlength attribute silently cuts pasted credentials.
+  Object.assign(input,{id:'clientId',type:'password',placeholder:google?'…apps.googleusercontent.com':'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',autocomplete:'off',autocapitalize:'none',spellcheck:false});
+  Object.assign(secret,{id:'clientSecret',type:'password',autocomplete:'off',spellcheck:false});
+  const intro=google?t(
+    'No Google Cloud, ative a Google Drive API. Crie um cliente OAuth do tipo “TVs e dispositivos com entrada limitada” e copie os dois dados desse cliente.',
+    'In Google Cloud, enable the Google Drive API. Create an OAuth client for “TVs and Limited Input devices” and copy both values from that client.',
+    'En Google Cloud, habilita Google Drive API. Crea un cliente OAuth para “TV y dispositivos de entrada limitada” y copia ambos datos de ese cliente.'
+  ):t(
+    'No Microsoft Entra, registre um aplicativo que aceite contas pessoais da Microsoft. Em Autenticação, ative “Permitir fluxos de cliente público”.',
+    'In Microsoft Entra, register an app that accepts personal Microsoft accounts. Under Authentication, enable “Allow public client flows”.',
+    'En Microsoft Entra, registra una aplicación que admita cuentas personales de Microsoft. En Autenticación, activa “Permitir flujos de cliente público”.'
+  );
   const help=external(t('Abrir ','Open ','Abrir ')+(google?'Google Cloud':'Microsoft Entra')+' ↗',google?'https://console.cloud.google.com/auth/clients':'https://entra.microsoft.com/','link');
-  const controls=[node('p',intro),help,field(google?t('ID do cliente Google','Google client ID','ID de cliente de Google'):t('ID do aplicativo Microsoft','Microsoft application ID','ID de aplicación de Microsoft'),input)];
+  const hint=google?t('Chaves de API não permitem vincular a conta. Nunca informe sua senha.','API keys cannot link an account. Never enter your password.','Las claves de API no permiten vincular la cuenta. Nunca introduzcas tu contraseña.'):t('Em Visão geral, copie apenas o ID do aplicativo. Não use o ID do objeto, senha ou segredo.','From Overview, copy only the application ID. Do not enter an object ID, password or secret.','En Información general, copia solo el ID de aplicación. No uses el ID de objeto, contraseña ni secreto.');
+  const controls=[node('p',intro),help,node('p',hint,'clientHint'),field(google?t('ID do cliente OAuth','OAuth client ID','ID de cliente OAuth'):t('ID do aplicativo (cliente)','Application (client) ID','ID de aplicación (cliente)'),input)];
   if(google)controls.push(field(t('Segredo do cliente Google','Google client secret','Secreto de cliente de Google'),secret),
-    node('p',t('O HTTP local não é criptografado. Use apenas uma rede privada confiável. Para evitar enviar o segredo pela rede, configure as credenciais na compilação.','Local HTTP is unencrypted. Use only a trusted private network. To avoid sending the secret over the network, set the credentials at build time.','La conexión HTTP local no está cifrada. Usa solo una red privada de confianza. Para evitar transmitir el secreto por la red, configura las credenciales al compilar.'),'privacy'));
+    node('p',t('O segredo vai ao PS5 por HTTP sem criptografia. Use apenas uma rede privada confiável.','The secret is sent to your PS5 over unencrypted HTTP. Use only a trusted private network.','El secreto se envía a la PS5 por HTTP sin cifrar. Usa solo una red privada de confianza.'),'privacy'));
   dialog(openSetup(provider),...controls,button(t('Salvar','Save','Guardar'),'primary',e=>{
     const clientId=input.value.trim(), clientSecret=secret.value.trim();
-    if (google?(!/^[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(clientId)||!clientSecret):!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(clientId))return error(notice('client_invalid'));
+    if (google) {
+      if (/^AIza/.test(clientId)||/^AIza/.test(clientSecret)) return error(notice('google_api_key'));
+      if (clientId.length>255 || !/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/.test(clientId)) return error(notice('google_client'));
+      if (!/^[\x21-\x7e]{1,256}$/.test(clientSecret)) return error(notice('google_secret'));
+    } else if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(clientId)) return error(notice('ms_client'));
     submit(e.currentTarget,'client',{provider,clientId,...(google?{clientSecret}:{})},notice('saved'));
     secret.value='';
   }));
 }
+function cancelLinkTitle(){
+  return t('Cancelar vínculo pendente','Cancel pending link','Cancelar vinculación pendiente');
+}
+function cancelLink(source,id,{provider,generation}){
+  submit(source,'cancelLink',{id,provider,generation},t('Vínculo pendente cancelado.','Pending link canceled.','Vinculación pendiente cancelada.'));
+}
+function cancelLinkButton(id,attempt){
+  return button(cancelLinkTitle(),'secondary',e=>cancelLink(e.currentTarget,id,attempt));
+}
 function linkIntro(p,provider){
   choicesByProfile.set(p.id,provider);
   dialog(linkTitle(provider),account(p),node('p',t('Gere um código temporário e entre na conta que receberá os saves deste perfil.','Generate a temporary code and sign in to the account that will receive this profile’s saves.','Genera un código temporal e inicia sesión en la cuenta que recibirá las partidas de este perfil.')),
-    button(t('Gerar código','Generate code','Generar código'),'primary',e=>submit(e.currentTarget,'link',{id:p.id,provider},'',result=>link(result,p,provider))));
+    button(t('Gerar código','Generate code','Generar código'),'primary',e=>submit(e.currentTarget,'link',{id:p.id,provider},'',result=>link(result,p,provider))),
+    ...editClientControls(provider));
 }
 function link(result,p,provider){
   const name=company(provider);
   let url;
-  try {url=new URL(result.url);} catch {throw new Error(notice('auth_failed'));}
+  try {url=new URL(result.url);} catch {throw new Error(notice('auth_link'));}
   const valid=provider==='google'?/^https:\/\/(www\.)?google\.com\/device\/?$/i:/^https:\/\/(www\.)?microsoft\.com\/devicelogin\/?$/i;
-  if(!valid.test(url.href)||!result.code)throw new Error(notice('auth_failed'));
+  if(!valid.test(url.href)||!result.code)throw new Error(notice('auth_link'));
   const image=node('div',null,'qr');
   image.hidden=!qr(image,url.href);
   const code=node('div',null,'code');
@@ -658,14 +846,14 @@ function link(result,p,provider){
   const countdown=node('p',null,'countdown');
   const end=Number(result.expires);
   const deadline=end>1e12 ? end : end>1e9 ? end*1000 : Date.now()+(end || 900)*1000;
-  linkFor=p.id;
-  dialog(t('Autorize o acesso','Confirm with '+name,'Confirma en '+name),node('p',t('Copie o código, entre na conta e volte aqui para confirmar o vínculo de ','Copy the code, sign in and return here to confirm the link for ','Copia el código, inicia sesión y vuelve para confirmar la vinculación de ')+nameOf(p)+'.'),image,code,external(t('Abrir ','Open ','Abrir ')+name+' ↗',url.href),countdown);
+  linkFor={id:p.id,provider,generation:result.generation};
+  const cancel=Number.isSafeInteger(result.generation)?[cancelLinkButton(p.id,linkFor)]:[];
+  dialog(t('Autorize o acesso','Confirm with '+name,'Confirma en '+name),node('p',t('Copie o código, entre na conta e volte aqui para confirmar o vínculo de ','Copy the code, sign in and return here to confirm the link for ','Copia el código, inicia sesión y vuelve para confirmar la vinculación de ')+nameOf(p)+'.'),image,code,external(t('Abrir ','Open ','Abrir ')+name+' ↗',url.href),countdown,...cancel);
   const tick=()=>{
     const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));
     countdown.textContent=t("Aguardando confirmação · ","Waiting for confirmation · ","Esperando confirmación · ")+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
     if (!left) {
-      clearInterval(expiresTimer);
-      linkFor=null;
+      stopLink();
       dialog(t("Código expirado","Code expired","Código caducado"),node('p',t("Gere um novo código para tentar outra vez.","Generate a new code to try again.","Genera un código nuevo para volver a intentarlo.")),button(t("Tentar novamente","Try again","Reintentar"),'primary',()=>linkIntro(p,provider)));
     }
   };

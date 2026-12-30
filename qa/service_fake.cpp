@@ -10,6 +10,9 @@ int lastAppId() noexcept{return 0;}
 string displayName(const string &id){return id=="ab"?"Ana":"Joao";}
 }
 bool allow=false;
+optional<Reply> deviceReply,tokenReply;
+bool cancelInFlight=false;
+Service *inflight=nullptr;
 size_t sentGoogle=0,sentMS=0,totalMS=0,totalGoogle=0;
 string nameMS,nameGoogle;
 int respond(const J &r,char *out,size_t cap,int code=200){
@@ -29,12 +32,28 @@ extern "C" int cs_request(const char *verb,const char *uri,const char *h,const v
     string url(uri),headers(h),body(static_cast<const char*>(p),n);
     assert(url.starts_with("https://"));
     bool google=url.find("googleapis.com")!=string::npos;
+    if(n==0 && headers.find("Authorization")==string::npos){
+        assert(string(verb)=="GET"?headers.empty():string(verb)=="POST" && headers==formType);
+        assert(any_of(begin(probes),end(probes),[&](auto &probe){return probe.url==url;}));
+        return google?CS_NET_GOOGLE_ZERO:string(verb)=="GET"?401:400;
+    }
     if(url.ends_with("/devicecode")||url.ends_with("/device/code")){
         if(google)assert(body.find("drive.file")!=string::npos);
+        else assert(body.find("offline_access%20Files.ReadWrite.AppFolder")!=string::npos);
+        assert(body.find("client_secret")==string::npos);
+        if(deviceReply)return respond(deviceReply->data,out,cap,deviceReply->status);
         return respond({{google?"verification_url":"verification_uri",google?"https://www.google.com/device":"https://www.microsoft.com/devicelogin"},{"device_code","private-code"},{"user_code","DEMO1234"},{"expires_in",800}},out,cap);
     }
     if(url.ends_with("/token")){
         assert(google==(body.find("client_secret=private-secret")!=string::npos));
+        if(body.find("grant_type=refresh_token")!=string::npos)
+            assert(body.find("&refresh_token=secret-refresh")!=string::npos);
+        else assert(body.find("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=private-code")!=string::npos);
+        if(cancelInFlight){
+            cancelInFlight=false;
+            inflight->action("/api/cancelLink",{{"id","fe"},{"provider","google"},{"generation",inflight->linkGeneration.at("fe")}});
+        }
+        if(tokenReply)return respond(tokenReply->data,out,cap,tokenReply->status);
         return respond({{"access_token",google?"google-access":"access-private"},{"refresh_token","secret-refresh"}},out,cap);
     }
     if(url.ends_with("/special/approot")){
@@ -82,13 +101,125 @@ void linkUser(Service &s,string id,string provider){
     assert(!s.config.at("accounts").at(id).at("enabled").get<bool>());
     s.action("/api/settings",{{"enabled",true},{"id",id}});
 }
+const J google{{"id","fe"},{"provider","google"}},ms{{"id","ab"},{"provider","onedrive"}};
+const J client{{"provider","google"},{"clientId"," demo.apps.googleusercontent.com \t"},{"clientSecret","\nprivate-secret "}};
+void errorIs(Service &s,string path,const J &body,int http,string name){
+    try{s.action(path,body);assert(false);}
+    catch(const ApiError &e){assert(e.code==http && e.message==name);}
+}
+void poll(Service &s,string id){
+    assert(s.pending.contains(id));
+    s.pending[id]["next"]=0;
+    s.authorize();
+    auto status=s.status().dump();
+    for(const auto &needle:{"private","secret","device_code","refresh_token","access_token","client_id","error_description"})
+        assert(status.find(needle)==string::npos);
+}
+void testAuthorization(Service &s){
+    assert(s.status().at("cloudCheck").is_null());
+    s.action("/api/checkCloud",J::object());
+    for(int i=0;i<4;i++){
+        assert(s.status()["cloudCheck"]["running"]==true);
+        s.action("/api/checkCloud",J::object());
+        s.authorize();
+    }
+    auto check=s.status()["cloudCheck"];
+    assert(check["running"]==false && check["results"].size()==4);
+    assert(check["results"]["msLogin"]=="ok" && check["results"]["msDrive"]=="ok");
+    assert(check["results"]["googleLogin"]=="net_google_zero" && check["results"]["googleDrive"]=="net_google_zero");
+    auto bad=client;
+    bad["clientId"]="AIza-test";
+    errorIs(s,"/api/client",bad,400,"google_api_key");
+    bad["clientId"]=".apps.googleusercontent.com";
+    errorIs(s,"/api/client",bad,400,"google_client");
+    bad=client;bad["clientSecret"]=" ";
+    errorIs(s,"/api/client",bad,400,"google_secret");
+    bad["clientSecret"]="AIza-other";
+    errorIs(s,"/api/client",bad,400,"google_api_key");
+    errorIs(s,"/api/client",{{"provider","onedrive"},{"clientId","bad"}},400,"ms_client");
+    s.action("/api/client",{{"provider","onedrive"},{"clientId"," 12345678-1234-1234-1234-123456789abc\t"}});
+    s.action("/api/client",client);
+    assert(s.config["clients"]["google"]["secret"]=="private-secret");
+    assert(s.config["clients"]["google"]["id"]=="demo.apps.googleusercontent.com");
+    for(const auto &[code,msg]:map<int,string>{{CS_NET_GOOGLE_ZERO,"net_google_zero"},{CS_NET_MS_ZERO,"net_ms_zero"},{CS_NET_DNS,"net_dns"},{CS_NET_TLS,"net_tls"},{CS_NET_CLOCK,"net_clock"},
+        {CS_NET_CERT,"net_cert"},{CS_NET_CONNECT,"net_connect"},{CS_NET_IO,"net_io"}}){
+        deviceReply=Reply{code,J::object()};
+        errorIs(s,"/api/link",google,502,msg);
+        errorIs(s,"/api/link",ms,502,msg);
+    }
+    deviceReply=Reply{401,{{"error","invalid_client"},{"error_description","private"}}};
+    errorIs(s,"/api/link",google,502,"auth_client");
+    deviceReply=Reply{403,{{"error_code","rate_limit_exceeded"}}};
+    errorIs(s,"/api/link",google,502,"auth_slow");
+    deviceReply=Reply{200,{{"verification_uri","https://www.google.com/device/extra"},{"device_code","private-code"},{"user_code","AB-CD"}}};
+    errorIs(s,"/api/link",google,502,"auth_link");
+    deviceReply->data["verification_uri"]="https://www.google.com/device/";
+    assert(s.action("/api/link",google).at("url")=="https://www.google.com/device");
+    deviceReply.reset();
+    errorIs(s,"/api/client",client,409,"client_locked");
+    for(const auto &request:{google,ms}){
+        string uid=request.at("id");
+        auto code=s.action("/api/link",request);
+        J cancel=request;cancel["generation"]=code.at("generation");
+        auto replacement=s.action("/api/link",request);
+        errorIs(s,"/api/cancelLink",cancel,409,"busy");
+        assert(s.pending.contains(uid));
+        cancel["generation"]=replacement.at("generation");
+        s.action("/api/cancelLink",cancel);
+        assert(!s.pending.contains(uid));
+        s.action("/api/link",request);
+        tokenReply=Reply{400,{{"error","authorization_pending"}}};
+        poll(s,uid);assert(s.pending.at(uid).at("interval")==5);
+        tokenReply=Reply{403,{{"error","slow_down"}}};
+        poll(s,uid);assert(s.pending.at(uid).at("interval")==10);
+        tokenReply=Reply{400,{{"error","authorization_declined"},{"error_description","private"}}};
+        poll(s,uid);
+        assert(!s.pending.contains(uid) && s.status()["linkError"]["error"]=="auth_denied");
+        for(const auto &[reply,msg]:vector<pair<Reply,string>>{
+            {{400,{{"error","invalid_scope"}}},"auth_scope"},
+            {{401,{{"error","invalid_client"}}},"auth_client"},
+            {{400,{{"error","expired_token"}}},"auth_expired"},
+            {{CS_NET_CERT,J::object()},"net_cert"},
+            {{200,{{"access_token","private"}}},"auth_refresh"},
+            {{200,{{"refresh_token",nullptr}}},"auth_refresh"}}){
+            s.action("/api/link",request);
+            tokenReply=reply;poll(s,uid);
+            assert(!s.pending.contains(uid) && !s.config.at("accounts").contains(uid));
+            assert(s.status()["linkError"]["error"]==msg && s.status()["linkError"]["id"]==uid);
+        }
+        s.action("/api/link",request);
+        tokenReply=Reply{CS_NET_DNS,J::object()};
+        poll(s,uid);poll(s,uid);assert(s.pending.contains(uid));
+        poll(s,uid);assert(s.status()["linkError"]["error"]=="net_dns");
+    }
+    s.action("/api/link",ms);
+    tokenReply=Reply{400,{{"error","invalid_client"},{"error_codes",{7000218}}}};
+    poll(s,"ab");assert(s.status()["linkError"]["error"]=="auth_public");
+    tokenReply.reset();
+    s.action("/api/link",google);
+    inflight=&s;cancelInFlight=true;
+    poll(s,"fe");assert(!s.pending.contains("fe") && s.config.at("accounts").empty());
+    s.action("/api/link",google);
+    s.pending["fe"]["until"]=0;
+    s.authorize();assert(s.status()["linkError"]["error"]=="auth_expired");
+    s.action("/api/client",client);
+    auto original=s.config;
+    // A successful exchange followed by a failed local save must not report a linked account.
+    s.action("/api/link",google);
+    s.dir="state/nonexistent";
+    poll(s,"fe");assert(s.status()["linkError"]["error"]=="storage_open");
+    assert(s.config==original);
+    s.dir="state";
+    s.action("/api/client",client);
+    assert(s.status()["linkError"].is_null());
+    cout<<"PASS: both OAuth flows, pending, backoff, denial, retry, cancellation, malformed replies, storage rollback, no secrets"<<endl;
+}
 int main(){
     change("ab",20);change("fe",30);
     Service s("state","home");
     s.tick(0);
     assert(s.status()["profiles"].size()==2 && s.delay()==5);
-    s.action("/api/client",{{"provider","onedrive"},{"clientId","12345678-1234-1234-1234-123456789abc"}});
-    s.action("/api/client",{{"provider","google"},{"clientId","demo.apps.googleusercontent.com"},{"clientSecret","private-secret"}});
+    testAuthorization(s);
     linkUser(s,"ab","onedrive");linkUser(s,"fe","google");
     assert(s.status().dump().find("secret")==string::npos);
     current=game;s.tick(1000);

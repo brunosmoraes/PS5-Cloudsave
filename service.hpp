@@ -1,5 +1,6 @@
 #pragma once
 #include "watch.hpp"
+#include "native/state_store.hpp"
 #include <thread>
 #include <mutex>
 #include <chrono>
@@ -14,23 +15,14 @@ using namespace std;
 struct ApiError { int code; string message; };
 inline void require(bool ok,const string &message,int code=400){ if(!ok) throw ApiError{code,message}; }
 inline void writePrivate(const string &path,const J &state){
-    string tmp=path+".new", data=state.dump();
-    FILE *f=fopen(tmp.c_str(),"wb");
-    check(f!=nullptr);
-#ifndef _WIN32
-    bool ok=fchmod(fileno(f),0600)==0;
-#else
-    bool ok=true;
-#endif
-    ok=ok && fwrite(data.data(),1,data.size(),f)==data.size() && fflush(f)==0;
-#ifndef _WIN32
-    ok=ok && fsync(fileno(f))==0;
-#endif
-    ok=fclose(f)==0 && ok;
-#ifdef _WIN32
-    if(ok) fs::remove(path); // isolated test fixture only
-#endif
-    check(ok && std::rename(tmp.c_str(),path.c_str())==0);
+    try{storePrivate(path,state.dump());}
+    catch(const StoreError &e){throw ApiError{500,e.code};}
+}
+inline string trimmed(string value){
+    constexpr char blanks[]=" \t\r\n\f\v";
+    value.erase(0,value.find_first_not_of(blanks));
+    value.erase(value.find_last_not_of(blanks)+1);
+    return value;
 }
 struct Service {
     string dir;
@@ -41,6 +33,22 @@ struct Service {
     string notice,previous;
     int64_t nextInventory=0;
     map<string,uint64_t> linkGeneration;
+    // Never persist authorization codes or diagnostic replies.
+    J linkErrors=J::object(),cloudCheck=nullptr;
+    string lastErrorId;
+    void failLink(const string &id,const string &provider,const string &error){
+        pending.erase(id);
+        lastErrorId=id;
+        linkErrors[id]={{"id",id},{"provider",provider},{"error",error}};
+    }
+    void expireLinks(time_t now){
+        for(auto it=pending.begin();it!=pending.end();){
+            if(it->at("until")>now){++it;continue;}
+            string id=it.key(),provider=it->at("provider");
+            ++it;
+            failLink(id,provider,"auth_expired");
+        }
+    }
     uint64_t revision=0;
     map<string,Job> jobs;
     map<string,int64_t> retryAt; // Owned by the sender thread only.
@@ -74,15 +82,18 @@ struct Service {
         for(auto &[id,profile]:profiles.items()){
             J item=profile;
             J a=config["accounts"].value(id,J::object());
+            item["pendingLink"]=pending.contains(id)?
+                J{{"provider",pending.at(id).at("provider")},{"generation",linkGeneration.at(id)}}:J(nullptr);
+            item["linkError"]=linkErrors.value(id,J(nullptr));
             item["linked"]=a.contains("refresh");
             item["enabled"]=a.value("enabled",false);
             item["provider"]=a.empty()?"":a.value("provider","")=="google"?"Google Drive":"OneDrive";
             item["lastSync"]=a.contains("lastSync")?a["lastSync"]:J(nullptr);
             list.push_back(item);
         }
-        return {{"console",{{"online",online},{"automatic",automatic()},{"settleSeconds",delay()},
+        return {{"cloudCheck",cloudCheck},{"console",{{"online",online},{"automatic",automatic()},{"settleSeconds",delay()},
                 {"name","PlayStation 5"},{"game",previous},{"appId",lastAppId()},{"monitorReady",available}}},
-            {"profiles",list},{"history",config["history"]},{"cloudReady",config["clients"].contains("onedrive")},
+            {"linkError",linkErrors.value(lastErrorId,J(nullptr))},{"profiles",list},{"history",config["history"]},{"cloudReady",config["clients"].contains("onedrive")},
             {"googleReady",config["clients"].contains("google")},{"message",!online?"scan":!available?"unsupported":notice}};
     }
     void schedule(string id,string title,bool local,bool manual,time_t account) {
@@ -105,6 +116,11 @@ struct Service {
             try{change();save();}catch(...){config=std::move(before);throw;}
             return J{{"ok",true}};
         };
+        if(path=="/api/checkCloud"){
+            if(cloudCheck.is_null() || !cloudCheck.at("running").get<bool>())
+                cloudCheck={{"running",true},{"results",J::object()}};
+            return {{"ok",true}};
+        }
         if(path=="/api/automatic"){
             int seconds=body.value("settleSeconds",delay());
             require(body.contains("enabled") && body["enabled"].is_boolean() && seconds>=1 && seconds<=120,"bad_request");
@@ -118,44 +134,64 @@ struct Service {
             if(!automatic())erase_if(jobs,[](const auto &j){return !j.second.manual;});
             return reply;
         }
-        string provider=body.value("provider","onedrive");
+        string provider=textField(body,"provider");
         auto &clients=config["clients"];
         auto &accounts=config["accounts"];
+        if(path=="/api/client" || path=="/api/link"){
+            require(provider=="onedrive" || provider=="google","client_invalid");
+            expireLinks(time(nullptr));
+        }
         if(path=="/api/client"){
-            string client=body.value("clientId",""),secret=body.value("clientSecret","");
-            require((provider=="onedrive" && validId(client)) || (provider=="google" &&
-                client.ends_with(".apps.googleusercontent.com") && client.size()<256 &&
-                client.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_")==string::npos &&
-                !secret.empty() && secret.size()<=256),"client_invalid");
+            string client=trimmed(textField(body,"clientId")),secret=trimmed(textField(body,"clientSecret"));
+            if(provider=="google"){
+                constexpr string_view suffix=".apps.googleusercontent.com";
+                require(!client.starts_with("AIza") && !secret.starts_with("AIza"),"google_api_key");
+                require(client.size()>suffix.size() && client.size()<256 && client.ends_with(suffix) &&
+                    client.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_")==string::npos,
+                    "google_client");
+                require(!secret.empty() && secret.size()<=256 &&
+                    all_of(secret.begin(),secret.end(),[](unsigned char c){return c>=33 && c<=126;}),"google_secret");
+            }else require(validId(client),"ms_client");
             for(auto &a:accounts)require(a.value("provider","")!=provider,"client_locked",409);
             for(auto &a:pending)require(a.value("provider","")!=provider,"client_locked",409);
-            return persist([&]{
+            auto reply=persist([&]{
                 clients[provider]={{"id",client}};
-                if(provider=="google") clients[provider]["secret"]=secret;
+                if(provider=="google")clients[provider]["secret"]=secret;
             });
+            for(auto it=linkErrors.begin();it!=linkErrors.end();)
+                if(it->at("provider")==provider)it=linkErrors.erase(it);else ++it;
+            return reply;
         }
         string id=body.value("id","");
         require(userId(id) && profiles.contains(id),"profile_missing",404);
+        if(path=="/api/cancelLink"){
+            require(pending.contains(id) && pending.at(id).at("provider")==provider &&
+                body.contains("generation") && body.at("generation").is_number_integer() &&
+                body.at("generation")==linkGeneration.at(id),"busy",409);
+            ++linkGeneration[id];
+            pending.erase(id);
+            return {{"ok",true}};
+        }
         if(path=="/api/link"){
             require(clients.contains(provider),"no_client",409);
             require(!accounts.contains(id),"already_linked",409);
             J client=clients.at(provider);
             auto generation=++linkGeneration[id];
             pending.erase(id);
+            linkErrors.erase(id);
             lock.unlock();
             J code;
-            try{code=device(client);}catch(...){throw ApiError{502,"auth_failed"};}
-            string url=code.value(provider=="google"?"verification_url":"verification_uri","");
-            bool allowed=provider=="google" ? (url=="https://www.google.com/device" || url=="https://google.com/device")
-                : (url=="https://www.microsoft.com/devicelogin" || url=="https://microsoft.com/devicelogin");
-            require(allowed,"auth_failed",502);
-            int expires=clamp(code.value("expires_in",900),30,1800);
+            try{code=device(client);}
+            catch(const CloudFailure &e){throw ApiError{502,e.reason};}
+            catch(...){throw ApiError{502,"auth_failed"};}
+            string url=code.at("url");
+            int expires=code.at("expires_in");
             lock.lock();
             require(linkGeneration[id]==generation && config.at("clients").at(provider)==client && !config.at("accounts").contains(id),"busy",409);
             int interval=max(5,code.value("interval",5));
             pending[id]={{"secret",code.at("device_code")},{"interval",interval},{"provider",provider},
                 {"next",time(nullptr)+interval},{"until",time(nullptr)+expires}};
-            return {{"url",url},
+            return {{"url",url},{"generation",generation},
                 {"code",code.at("user_code")},{"expires",expires}};
         }
         if(path=="/api/backup"){
@@ -181,6 +217,7 @@ struct Service {
         if(path=="/api/unlink"){
             ++linkGeneration[id];
             pending.erase(id);
+            linkErrors.erase(id);
             erase_if(jobs,[&](const auto &j){return j.second.uid==id&&!j.second.local;});
             return persist([&]{accounts.erase(id);notice.clear();});
         }
@@ -189,29 +226,69 @@ struct Service {
     void authorize(){
         unique_lock lock(guard);
         auto now=time(nullptr);
+        expireLinks(now);
         string id;
-        for(auto &[uid,job]:pending.items()) if(job["next"]<=now){id=uid;break;}
-        if(id.empty()) return;
-        auto job=pending.at(id);
-        if(job["until"]<=now){pending.erase(id);notice="auth_expired";return;}
-        J client=config.at("clients").at(job.at("provider").get<string>());
-        pending[id]["next"]=now+job["interval"].get<int>();
-        lock.unlock();
-        auto reply=exchange(client,job.at("secret"),false);
-        lock.lock();
-        if(!pending.contains(id) || pending[id]["secret"]!=job["secret"]) return;
-        string err=reply.data.value("error","");
-        if(err=="authorization_pending") return;
-        if(err=="slow_down"){pending[id]["interval"]=job["interval"].get<int>()+5;pending[id]["next"]=now+pending[id]["interval"].get<int>();return;}
-        if(reply.status>=500 || reply.status==429) return;
-        pending.erase(id);
-        if(reply.status!=200 || reply.data.value("refresh_token","").empty()){
-            notice="auth_failed";return;
+        for(auto &[uid,job]:pending.items())if(job["next"]<=now){id=uid;break;}
+        if(id.empty()){
+            if(cloudCheck.is_null() || !cloudCheck.at("running").get<bool>())return;
+            // At most one fixed endpoint per iteration, behind due token exchanges.
+            const auto &probe=probes[cloudCheck.at("results").size()];
+            lock.unlock();
+            const char *result;
+            try{result=checkCloud(probe);}catch(...){result="net_io";}
+            lock.lock();
+            cloudCheck["results"][probe.name]=result;
+            cloudCheck["running"]=cloudCheck.at("results").size()<std::size(probes);
+            return;
         }
+        const auto job=pending.at(id);
+        const auto generation=linkGeneration.at(id);
+        string provider=job.at("provider");
+        J client=config.at("clients").at(provider);
+        int interval=job.at("interval");
+        pending[id]["next"]=now+interval;
+        lock.unlock();
+        Reply reply{};
+        const char *failure=nullptr;
+        try{reply=exchange(client,job.at("secret"),false);}
+        catch(const CloudFailure &e){failure=e.reason;}
+        catch(...){failure="auth_failed";}
+        lock.lock();
+        if(!pending.contains(id) || linkGeneration.at(id)!=generation)return;
+        now=time(nullptr);
+        if(job["until"]<=now)return failLink(id,provider,"auth_expired");
+        string err=textField(reply.data,"error");
+        if(!failure && reply.status>=400 && reply.status<500 &&
+           (err=="authorization_pending" || err=="slow_down")){
+            if(err=="slow_down")interval+=5;
+            pending[id]["interval"]=interval;
+            pending[id]["next"]=now+interval;
+            pending[id]["retries"]=0;
+            return;
+        }
+        // Retry transient failures twice, leaving a bounded wait for the panel.
+        if((failure && string_view(failure).starts_with("net_") &&
+            string_view(failure)!="net_clock" && string_view(failure)!="net_cert" && !string_view(failure).ends_with("_zero")) ||
+            reply.status>=500 || reply.status==429){
+            int retries=job.value("retries",0);
+            if(retries<2){
+                pending[id]["retries"]=retries+1;
+                pending[id]["next"]=now+interval+5*(retries+1);
+                return;
+            }
+        }
+        if(failure)return failLink(id,provider,failure);
+        if(reply.status!=200 || reply.data.contains("error"))
+            return failLink(id,provider,oauthError(reply,provider=="google"));
+        if(textField(reply.data,"refresh_token").empty())return failLink(id,provider,"auth_refresh");
+        pending.erase(id);
+        J before=config;
         auto &a=config["accounts"][id];
-        a={{"provider",job["provider"]},{"refresh",reply.data["refresh_token"]},{"enabled",false},{"joined",max(now,config.value("serial",time_t(0))+1)},{"baseline",J::object()},{"sent",J::object()}};
+        a={{"provider",provider},{"refresh",reply.data["refresh_token"]},{"enabled",false},{"joined",max(now,config.value("serial",time_t(0))+1)},{"baseline",J::object()},{"sent",J::object()}};
         config["serial"]=a["joined"];
-        try {save();} catch(...){config["accounts"].erase(id);throw;}
+        try{save();}
+        catch(const ApiError &e){config=std::move(before);return failLink(id,provider,e.message);}
+        catch(...){config=std::move(before);return failLink(id,provider,"storage");}
         notice="linked";
     }
     bool active(const string &id,time_t joined){

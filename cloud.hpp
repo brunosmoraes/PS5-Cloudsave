@@ -15,10 +15,60 @@ inline constexpr char graph[]="https://graph.microsoft.com/v1.0/me/drive/";
 inline constexpr char formType[]="Content-Type: application/x-www-form-urlencoded\r\n";
 inline constexpr char jsonType[]="Content-Type: application/json\r\n";
 struct Reply { int status; J data; };
+// Only these locally-defined codes can reach the panel. Provider text may contain
+// confidential inputs, tenant identifiers or diagnostic data.
+struct CloudFailure {const char *reason;};
+inline const char *networkFailure(int code){
+    switch(code){
+        case CS_NET_DNS:return "net_dns";
+        case CS_NET_GOOGLE_ZERO:return "net_google_zero";
+        case CS_NET_MS_ZERO:return "net_ms_zero";
+        case CS_NET_CONNECT:return "net_connect";
+        case CS_NET_TLS:return "net_tls";
+        case CS_NET_CLOCK:return "net_clock";
+        case CS_NET_CERT:return "net_cert";
+        default:return "net_io";
+    }
+}
+// Connectivity tests are fixed, unauthenticated requests. They cannot use
+// credentials, arbitrary destinations, file paths, or device codes.
+struct CloudProbe {const char *name,*url;bool login;};
+inline constexpr CloudProbe probes[]={
+    {"googleLogin","https://oauth2.googleapis.com/device/code",true},
+    {"googleDrive","https://www.googleapis.com/drive/v3/files",false},
+    {"msLogin","https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode",true},
+    {"msDrive","https://graph.microsoft.com/v1.0/me/drive/",false}
+};
+inline const char *checkCloud(const CloudProbe &probe){
+    vector<char> reply(49152);
+    int result=cs_request(probe.login?"POST":"GET",probe.url,probe.login?formType:"","",0,reply.data(),reply.size());
+    if(result<100)return networkFailure(result);
+    // Missing credentials normally elicit 400, 401 or 403 over verified TLS.
+    if(result==400 || result==401 || result==403 || (result>=200 && result<300))return "ok";
+    return result==429?"auth_slow":"auth_http";
+}
+inline string textField(const J &obj,const char *name){
+    auto found=obj.find(name);
+    return found!=obj.end() && found->is_string()?found->get<string>():string();
+}
+inline const char *oauthError(const Reply &reply,bool google){
+    string err=textField(reply.data,"error");
+    if(err.empty())err=textField(reply.data,"error_code");
+    auto codes=reply.data.find("error_codes");
+    if(!google && codes!=reply.data.end() && codes->is_array()){
+        for(const auto &code:*codes)if(code==7000218 || code=="7000218")return "auth_public";
+    }
+    if(reply.status==429 || err=="slow_down" || err=="rate_limit_exceeded")return "auth_slow";
+    if(err=="invalid_client" || err=="unauthorized_client" || err=="deleted_client")return "auth_client";
+    if(err=="invalid_scope" || err=="invalid_resource")return "auth_scope";
+    if(err=="expired_token" || err=="bad_verification_code" || err=="code_expired")return "auth_expired";
+    if(err=="authorization_declined" || err=="access_denied" || err=="user_declined")return "auth_denied";
+    return err.empty() || reply.status>=500?"auth_http":"auth_failed";
+}
 inline Reply request(const string &method,const string &url,const string &headers="",const string &body="",size_t maxSize=256*1024){
     vector<char> reply(maxSize+1);
     int code=cs_request(method.c_str(),url.c_str(),headers.c_str(),body.data(),body.size(),reply.data(),maxSize);
-    if(code<100) throw runtime_error("Network unavailable");
+    if(code<100) throw CloudFailure{networkFailure(code)};
     auto parsed=J::parse(reply.data(),nullptr,false);
     return {code,parsed.is_object()?parsed:J::object()};
 }
@@ -61,9 +111,26 @@ inline J device(const J &client){
     const bool google=client.contains("secret");
     string body="client_id="+encode(client.at("id"))+"&scope="+encode(google?
         "https://www.googleapis.com/auth/drive.file":"offline_access Files.ReadWrite.AppFolder");
-    auto result=success(request("POST",google?"https://oauth2.googleapis.com/device/code":string(login)+"devicecode",formType,body));
-    check(!result.at("user_code").get<string>().empty() && !result.at("device_code").get<string>().empty());
-    return result;
+    auto reply=request("POST",google?"https://oauth2.googleapis.com/device/code":string(login)+"devicecode",formType,body);
+    const J &result=reply.data;
+    if(reply.status!=200 || result.contains("error"))throw CloudFailure{oauthError(reply,google)};
+    string url=textField(result,"verification_uri");
+    if(url.empty())url=textField(result,"verification_url");
+    if(url.ends_with('/'))url.pop_back();
+    bool allowed=google ? (url=="https://www.google.com/device" || url=="https://google.com/device")
+        : (url=="https://www.microsoft.com/devicelogin" || url=="https://microsoft.com/devicelogin");
+    string code=textField(result,"user_code"),priv=textField(result,"device_code");
+    if(!allowed || code.empty() || code.size()>64 || priv.empty() || priv.size()>8192 ||
+       code.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")!=string::npos)
+        throw CloudFailure{"auth_link"};
+    auto seconds=[&](const char *key,int fallback,int cap){
+        auto value=result.find(key);
+        if(value==result.end())return fallback;
+        if(!value->is_number_integer() || *value<1 || *value>86400)throw CloudFailure{"auth_http"};
+        return min(cap,value->get<int>());
+    };
+    return {{"url",url},{"user_code",code},{"device_code",priv},
+            {"expires_in",seconds("expires_in",900,1800)},{"interval",max(5,seconds("interval",5,1800))}};
 }
 inline Reply exchange(const J &client,const string &secret,bool refresh){
     bool google=client.contains("secret");

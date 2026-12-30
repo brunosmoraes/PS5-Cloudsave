@@ -1,13 +1,15 @@
 # PS5 CloudSave
 
-**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.5)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
+**[Baixar a versão de teste](https://github.com/brunosmoraes/PS5-Cloudsave/releases/tag/v0.2.0-beta.6)** · [English](docs/EN.md) · [Español](docs/ES.md) · [Compilar](native/README.md)
 
 O CloudSave é um cliente independente de backup para PS5 com suporte a homebrew. O próprio console detecta o fechamento do jogo, espera os arquivos estabilizarem e envia os saves alterados para o **OneDrive ou Google Drive** escolhido para cada perfil.
 
 A página aberta pelo ícone mantém o QR e o código visíveis até você sair ou escolher **Configurar nesta tela**. O painel funciona em português do Brasil, inglês e espanhol. Use o navegador do console, do celular ou do PC para configurar. Depois, pode fechar a página. Esta versão dispensa o Prospero Manager e o computador ligado.
 
 > [!WARNING]
-> **0.2.0-beta.5 para testes.** O ELF foi compilado e os fluxos foram testados com dados simulados. O servidor respondeu em um PS5 com firmware 14.42. A detecção de jogo fechado e os envios a contas reais do Google Drive e do OneDrive ainda precisam de validação. Preserve uma cópia independente dos saves. A versão não faz restauração.
+> **0.2.0-beta.6 para testes.** Na beta.5, um PS5 com firmware 14.42 exibiu o ícone em Mídia e a página com QR e código na TV. Na beta.6, a rotina de diagnóstico de rede foi testada separadamente em um PS5. O fluxo completo de autorização e envio foi simulado localmente. Ainda falta validar no console o fechamento do jogo, o vínculo e o envio a contas reais de ambos os provedores. Preserve uma cópia independente dos saves. Esta versão não faz restauração.
+
+**Já tem o ícone em Mídia?** Encerre o serviço anterior e atualize apenas o [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.6/CloudSave.elf). Mantenha a pasta de dados e os arquivos do ícone. Se a conta ainda não conectou, confira [como vincular a conta](#vincular-uma-conta) e [como identificar o erro](#erros-ao-vincular).
 
 ![Perfis, provedor e histórico no painel web](docs/painel.png)
 
@@ -27,7 +29,7 @@ As imagens usam dados fictícios. Para conectar, use o código exibido pelo seu 
 
 ## Abrir em Mídia no PS5
 
-1. Feche os jogos e encerre a versão anterior. Confira o [SHA-256](dist/SHA256SUMS) do [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.5/CloudSave.elf) e execute-o no console. Esse arquivo inicia o serviço. A instalação do ícone passou a ser separada. Não apague a pasta de dados.
+1. Feche os jogos e encerre a versão anterior. Confira o [SHA-256](dist/SHA256SUMS) do [CloudSave.elf](https://github.com/brunosmoraes/PS5-Cloudsave/releases/download/v0.2.0-beta.6/CloudSave.elf) e execute-o no console. Esse arquivo inicia o serviço. Se ainda não tiver o ícone, siga as instruções de instalação abaixo.
 2. Depois de instalar o ícone conforme as orientações abaixo, abra **Mídia → CloudSave** para ver o endereço e o código em três grupos de quatro caracteres. Escolha **Configurar nesta tela** ou escaneie o QR com o celular na mesma rede. Se perder a notificação, abra `http://IP-DO-PS5:7079/` e toque em **Mostrar código no PS5**. Aguarde 30 segundos entre pedidos.
 3. Selecione o perfil e faça primeiro um **teste de cópia local**. Escolha um jogo pequeno pelo ID, por exemplo um código PPSA ou CUSA. Aguarde o fechamento do jogo e a estabilização. Confira o histórico e o ZIP em `/data/CloudSave/local`. O teste local dispensa credenciais e fica fora da fila da nuvem.
 4. Para testar a nuvem, registre o aplicativo no provedor escolhido, vincule a conta do jogador e ative o envio para esse perfil. O monitoramento geral também precisa estar ligado.
@@ -41,11 +43,11 @@ O ícone abre uma tela local do PS5. Você pode fechá-la e continuar usando o s
 
 - **CloudSaveMedia.elf** registra o ícone pelo ID exclusivo do CloudSave. Execute uma vez com o serviço ativo. O instalador não inicia o serviço nem faz backup. Se a função do sistema para registrar um título não estiver disponível, o instalador retorna 111 e o painel web continua funcionando.
 - **CloudSaveMediaRescan.elf** é uma opção para o erro 111, observado no firmware 14.42. Na ausência da função individual, esse instalador pede ao sistema o registro geral. **Isso pode registrar outros aplicativos pendentes no PS5.** Execute apenas se concordar com esse efeito. O instalador escreve o manifesto e o ícone do CloudSave. O serviço e o instalador individual nunca pedem o registro geral.
-- **CloudSaveCheck.elf** é um teste opcional que apenas solicita a notificação `CloudSave Check 5 OK` e fecha. Ele não inicia o servidor.
+- **CloudSaveCheck.elf** é um teste opcional que apenas solicita a notificação `CloudSave Check 6 OK` e fecha. Ele não inicia o servidor.
 
 ## Diagnóstico de Mídia e da porta 7079
 
-Abra `http://IP-DO-PS5:7079/health`. A versão esperada é `0.2.0-beta.5`. Os campos `stage` e `media` são independentes. Se aparecer a versão anterior, encerre-a antes de carregar o novo ELF.
+Abra `http://IP-DO-PS5:7079/health`. A versão esperada é `0.2.0-beta.6`. Os campos `stage` e `media` são independentes. Se aparecer a versão anterior, encerre-a antes de carregar o novo ELF.
 
 | Valor de `media` | O que significa |
 | --- | --- |
@@ -78,18 +80,47 @@ Se nem a página de diagnóstico abrir, consulte `/data/CloudSave/startup.log`. 
 
 ## Vincular uma conta
 
-Esta beta não inclui credenciais OAuth de produção. O responsável pela instalação cadastra um aplicativo de cada provedor que for utilizar. Cada jogador autoriza sua própria conta pelo código temporário oficial do provedor. A senha do jogador é digitada somente no site da Microsoft ou do Google.
+Cadastre um aplicativo OAuth para cada provedor que for usar. A configuração do aplicativo vale para o console. Cada jogador autoriza a própria conta no perfil correspondente.
+
+> [!IMPORTANT]
+> O painel local usa **HTTP sem criptografia**. Se usar o celular ou o PC, o código de acesso e os dados do aplicativo, inclusive o segredo do Google, passam pela rede local sem criptografia. Prefira **Configurar nesta tela** no PS5 e use apenas uma rede privada de confiança. Digite sua senha somente no site oficial da Microsoft ou do Google.
+
+1. Em **Ajustes**, escolha **Configurar Google Drive** ou **Configurar OneDrive**. Preencha os campos conforme o provedor abaixo. **Salvar** verifica o formato e grava os dados no PS5. A conta continua desvinculada.
+2. Selecione o perfil do jogador. Escolha **Vincular Google Drive** ou **Vincular OneDrive** e toque em **Gerar código**. Agora o PS5 solicita um código temporário ao provedor.
+3. Abra o site indicado pelo provedor, informe o código temporário e autorize o acesso com a conta que receberá os saves. Guarde o código de acesso ao painel apenas para entrar no CloudSave.
+4. Volte ao painel, confira o vínculo e ative o envio para o perfil. Em **Ajustes**, confira se **Backup automático** está ligado.
 
 ### OneDrive pessoal
 
-No [Microsoft Entra](https://entra.microsoft.com/), registre um aplicativo que aceite contas pessoais Microsoft. Habilite os [fluxos de cliente público](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration) e a permissão delegada do Graph `Files.ReadWrite.AppFolder`. O app solicita `offline_access` para renovar a sessão. Informe no painel apenas o ID público do aplicativo. Os arquivos ficam na [pasta do aplicativo](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder).
+No [Microsoft Entra](https://entra.microsoft.com/), registre um aplicativo que aceite contas pessoais Microsoft. Em **Autenticação**, habilite [Permitir fluxos de cliente público](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration#enable-public-client-flow). Adicione a permissão delegada do Microsoft Graph `Files.ReadWrite.AppFolder`. O app solicita `offline_access` para renovar a sessão. Em **Visão geral**, copie apenas o **ID do aplicativo (cliente)**. O CloudSave dispensa segredo da Microsoft. Os arquivos ficam na [pasta do aplicativo](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder).
 
 ### Google Drive
 
-No [Google Cloud Console](https://console.cloud.google.com/), habilite a API Google Drive, configure a tela de consentimento e crie um cliente OAuth do tipo **TVs e dispositivos com entrada limitada**. Em modo de teste, inclua a conta que fará o piloto como usuário de teste. Informe o ID e o segredo desse cliente dedicado nas configurações do console. O [fluxo de autorização por dispositivo](https://developers.google.com/identity/protocols/oauth2/limited-input-device) usa o escopo `drive.file`. Os ZIPs ficam na pasta **PS5 CloudSave** do Drive.
+No [Google Cloud Console](https://console.cloud.google.com/), habilite a API Google Drive, configure a tela de consentimento e crie um cliente OAuth do tipo [TVs e dispositivos com entrada limitada](https://developers.google.com/identity/protocols/oauth2/limited-input-device). Em modo de teste, inclua a conta do jogador como usuário de teste. Copie o **ID do cliente OAuth** terminado em `.apps.googleusercontent.com` e o **segredo do mesmo cliente**. Uma chave de API que começa com `AIza` não permite vincular a conta. O CloudSave solicita o escopo `drive.file` e grava os ZIPs na pasta **PS5 CloudSave**.
 
-> [!IMPORTANT]
-> O painel local usa HTTP. Configure o segredo do Google preferencialmente no próprio PS5, em uma rede privada de confiança. Nunca use senhas pessoais, segredos de outros aplicativos ou credenciais de produção compartilhadas.
+### Testar a conexão antes de vincular
+
+Em **Ajustes → Testar conexão**, inicie o teste pelo PS5, celular ou PC. Quem consulta os quatro destinos é o PS5. O teste confirma se o console consegue chegar ao serviço por HTTPS. Uma resposta de credenciais ausentes é esperada nesta etapa. Nenhum dado da conta é usado.
+
+| Provedor | Login | Arquivos |
+| --- | --- | --- |
+| Google Drive | `oauth2.googleapis.com` | `www.googleapis.com` |
+| OneDrive | `login.microsoftonline.com` | `graph.microsoft.com` |
+
+Se aparecer `0.0.0.0`, o DNS do PS5 não forneceu um endereço utilizável para aquele destino. Confira as regras do DNS ou do filtro da rede para os domínios indicados e repita o teste. O app usa o DNS configurado no console. A conexão do celular ou do PC pode produzir outro resultado.
+
+Fechar a janela do QR mantém o pedido ativo. **Cancelar vínculo pendente** permite corrigir os dados sem esperar o código expirar. Esse botão não desconecta uma conta já vinculada.
+
+### Erros ao vincular
+
+| Onde aparece o erro | O que conferir |
+| --- | --- |
+| Ao salvar | Confira os campos acima. No OneDrive, o ID do objeto e o ID do diretório também se parecem com o ID do aplicativo. Copie o campo **ID do aplicativo (cliente)**. |
+| Cliente recusado ao gerar o código ou concluir o vínculo | No Google, confira o tipo de cliente e se o ID e o segredo pertencem ao mesmo cliente. Na Microsoft, confira o suporte a contas pessoais e os fluxos de cliente público. Use **Editar aplicativo** em **Ajustes** antes de gerar outro código. A edição fica disponível enquanto nenhum perfil está vinculado ao provedor. |
+| Permissão inválida ou acesso negado | Confira as permissões do aplicativo e a conta usada para autorizar. Se o Google estiver em modo de teste, confira a lista de usuários de teste. |
+| Código expirado ou excesso de tentativas | Gere um novo código se o anterior expirou. Se o provedor pediu uma pausa, aguarde alguns minutos. |
+| DNS, falha de conexão ou interrupção | Verifique o acesso do PS5 à internet e os filtros de DNS e rede. O painel na porta 7079 funciona mesmo sem internet. |
+| Hora, TLS ou certificado | Confira data, hora e fuso horário do PS5 e se há filtros de HTTPS na rede. Mantenha a verificação de certificados ativada. |
 
 ## Privacidade e limites
 

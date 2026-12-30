@@ -27,6 +27,11 @@ WHEN = int(datetime.now(timezone.utc).timestamp())
 WIDTHS = [(320, 660), (390, 844), (768, 1024), (1440, 960)]
 PROVIDERS = {"onedrive": ("https://www.microsoft.com/devicelogin","TEST-3456"),
              "google": ("https://www.google.com/device","TEST-6789")}
+CLIENT_IDS = {"onedrive":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "google":"123-test.apps.googleusercontent.com"}
+TEST_SECRET = "synthetic-client-secret"
+CLIENT_ERRORS = """google_api_key google_client google_secret ms_client storage_open storage_write storage_sync
+storage_commit auth_client auth_scope auth_denied auth_link auth_slow auth_refresh auth_public auth_http
+net_dns net_google_zero net_ms_zero net_connect net_tls net_clock net_cert net_io auth_failed auth_expired""".split()
 
 
 def sample():
@@ -73,6 +78,61 @@ def decode(png, expected):
     assert [code.text for code in codes]==[expected], [code.text for code in codes]
 
 
+def verify_connection_test(page, data, calls):
+    data.update(cloudCheck=None, profiles=[], cloudReady=False, googleReady=False)
+    page.set_viewport_size({"width":320,"height":660})
+    page.evaluate("refresh()")
+    hosts = ["oauth2.googleapis.com","www.googleapis.com","login.microsoftonline.com","graph.microsoft.com"]
+    before = len(calls)
+    for language,title in (("en","Test connection"),("es","Probar conexión"),("pt-BR","Testar conexão")):
+        page.locator("#language").select_option(language)
+        page.locator("#settingsBtn").click()
+        page.get_by_role("button",name=title).click()
+        assert page.locator(".cloudTarget small").all_text_contents()==hosts
+        for code,domains in (("net_google_zero",hosts[:2]),("net_ms_zero",hosts[2:])):
+            message=page.evaluate("code => notice(code)",code)
+            assert "0.0.0.0" in message and all(domain in message for domain in domains)
+        verify_layout(page)
+        if language!="pt-BR":
+            page.locator("#closeBtn").click()
+    assert all(method=="GET" for method,_,_ in calls[before:])
+    page.get_by_role("button",name="Iniciar teste").click()
+    page.locator(".cloudTarget .good").wait_for()
+    assert page.locator("#sheet .primary").is_disabled()
+    assert page.locator(".cloudTarget .good").inner_text()=="HTTPS OK"
+    results = data["cloudCheck"]["results"]
+    results.update(googleDrive="net_google_zero")
+    page.locator(".cloudResults p").wait_for(timeout=7000)
+    results.update(msLogin="net_connect",msDrive="net_tls")
+    data["cloudCheck"]["running"]=False
+    page.get_by_role("button",name="Testar novamente").wait_for(timeout=7000)
+    assert page.locator(".cloudTarget .bad").count()==3
+    assert page.evaluate("!cloudWatch && sheet.scrollWidth<=sheet.clientWidth+1")
+    assert not any(path!="/api/status" for _,path,_ in calls[before:] if path!="/api/checkCloud")
+    assert [body for _,path,body in calls[before:] if path=="/api/checkCloud"]==["{}"]
+    verify_layout(page)
+    page.get_by_role("button",name="Testar novamente").click()
+    page.wait_for_function("()=>!!cloudWatch && state.cloudCheck.running")
+    data["cloudCheck"]["results"].update(msLogin="net_ms_zero",msDrive="net_ms_zero")
+    page.evaluate("refresh()")
+    assert page.locator(".cloudTarget .bad").count()==2
+    assert page.locator(".cloudResults p").count()==1, "Duplicate DNS explanation"
+    page.locator("#closeBtn").click()
+    page.wait_for_function("()=>!cloudWatch")
+    page.clock.install()
+    count=len(calls)
+    page.clock.fast_forward(5000)
+    assert len(calls)==count, "Test polling continued after dismissal"
+    page.locator("#settingsBtn").click()
+    page.get_by_role("button",name="Testar conexão").click()
+    page.wait_for_function("()=>!!cloudWatch")
+    page.clock.fast_forward(120001)
+    page.locator("#sheetError").wait_for()
+    assert page.evaluate("!cloudWatch") and "dois minutos" in page.locator("#sheetError").inner_text()
+    assert sum(path=="/api/checkCloud" for _,path,_ in calls[before:])==2
+    print("PASS: PS5 HTTPS test without cloud credentials, DNS filters, partial results, close, resume and timeout")
+
+
 def run(browser, screenshots, qr):
     if screenshots:
         screenshots.mkdir(parents=True,exist_ok=True)
@@ -82,10 +142,14 @@ def run(browser, screenshots, qr):
     page.on("pageerror", lambda exc: faults.append(str(exc)))
     data = sample()
     denied = False
+    client_error = None
+    link_error = None
+    generation = 0
     pair_calls = []
     notify_status, console_status, origin = 200, 200, LAN
 
     def route(request_route):
+        nonlocal generation
         req = request_route.request
         url = urlsplit(req.url)
         if KEY in req.url or KEY in req.headers.get("referer",""):
@@ -104,7 +168,7 @@ def run(browser, screenshots, qr):
             return request_route.fulfill(status=console_status,
                                          json={"key":KEY,"origin":origin} if console_status==200 else {"error":"busy"})
         if url.path.startswith("/api/"):
-            calls.append((req.method,url.path,req.post_data))
+            calls.append((req.method,url.path,None if url.path=="/api/client" else req.post_data))
             if req.headers.get("x-cloudsave") != KEY:
                 faults.append("Missing pairing header")
                 return request_route.fulfill(status=403,json={"error":"Acesso negado"})
@@ -112,18 +176,47 @@ def run(browser, screenshots, qr):
                 return request_route.fulfill(status=401,json={"error":"bad_request"})
             if url.path == "/api/status" and req.method == "GET":
                 return request_route.fulfill(json=data)
+            if req.method == "POST" and url.path == "/api/checkCloud":
+                assert req.post_data=="{}"
+                data["cloudCheck"]={"running":True,"results":{"googleLogin":"ok"}}
+                return request_route.fulfill(json={"ok":True})
             if req.method == "POST" and url.path == "/api/backup":
                 return request_route.fulfill(json={"ok":True})
             if req.method == "POST" and url.path == "/api/automatic":
                 body = json.loads(req.post_data)
                 data["console"].update(automatic=body["enabled"], settleSeconds=body["settleSeconds"])
                 return request_route.fulfill(json={"ok":True})
+            if req.method == "POST" and url.path == "/api/client":
+                body = json.loads(req.post_data)
+                provider = body["provider"]
+                expected = {"provider":provider, "clientId":CLIENT_IDS[provider]}
+                if provider=="google":
+                    expected["clientSecret"] = TEST_SECRET
+                assert body==expected
+                if client_error:
+                    return request_route.fulfill(status=500,json={"error":client_error})
+                data["googleReady" if provider=="google" else "cloudReady"] = True
+                return request_route.fulfill(json={"ok":True})
             if req.method == "POST" and url.path == "/api/link":
-                provider = json.loads(req.post_data).get("provider")
+                body = json.loads(req.post_data)
+                provider = body.get("provider")
                 if provider not in PROVIDERS:
                     return request_route.fulfill(status=400,json={"error":"Unsupported provider"})
+                if link_error:
+                    return request_route.fulfill(status=502,json={"error":link_error})
+                data["linkError"]=None
+                generation+=1
+                profile = next(p for p in data["profiles"] if p["id"] == body["id"])
+                profile.update(pendingLink={"provider":provider,"generation":generation},linkError=None)
                 link, code = PROVIDERS[provider]
-                return request_route.fulfill(json={"url":link,"code":code,"expires":900})
+                return request_route.fulfill(json={"url":link,"code":code,"expires":900,"generation":generation})
+            if req.method == "POST" and url.path == "/api/cancelLink":
+                body = json.loads(req.post_data)
+                profile = next(p for p in data["profiles"] if p["id"] == body["id"])
+                if profile["linked"] or not profile["pendingLink"] or body!={"id":profile["id"],**profile["pendingLink"]}:
+                    return request_route.fulfill(status=409,json={"error":"busy"})
+                profile["pendingLink"]=None
+                return request_route.fulfill(json={"ok":True})
             if req.method == "POST" and url.path in ("/api/settings","/api/unlink"):
                 body = json.loads(req.post_data)
                 profile = next(p for p in data["profiles"] if p["id"] == body["id"])
@@ -168,10 +261,14 @@ def run(browser, screenshots, qr):
     assert "Outro perfil" not in page.locator("body").inner_text()
     assert all(m=="GET" for m,*_ in calls), "Unexpected write on page load"
     labels = set()
+    client_messages = {error:set() for error in CLIENT_ERRORS}
     for language in ("en","es","pt-BR"):
         page.locator("#language").select_option(language)
         page.wait_for_function("code=>document.documentElement.lang===code",arg=language)
         labels.add(page.locator("#dashboard h1").inner_text())
+        for code,message in page.evaluate("codes => codes.map(code=>[code,notice(code)])",CLIENT_ERRORS):
+            assert message and message!=page.evaluate("notice('unknown_error')"), code
+            client_messages[code].add(message)
         assert page.locator("#localBackup").is_visible()
         assert page.locator("#manual").is_visible()
         for w,h in WIDTHS:
@@ -186,6 +283,7 @@ def run(browser, screenshots, qr):
         page.locator("#dashboard").wait_for(state="visible")
         assert page.locator("#language").input_value()==language
     assert labels=={"Meus saves","My saves","Mis partidas"}, labels
+    assert all(len(messages)==3 for messages in client_messages.values())
     assert all(method=="GET" for method,*_ in calls), "Rendering changed settings"
     print("PASS: PT/EN/ES at four widths, language persistence and filtered history")
     page.set_viewport_size({"width":390,"height":844})
@@ -206,6 +304,7 @@ def run(browser, screenshots, qr):
         page.locator("#"+provider).click()
         assert page.locator("#"+provider).get_attribute("aria-pressed")=="true"
         page.locator("#action").click()
+        assert not page.locator("#sheetBody button.link").count(), "Cannot edit a client used by another profile"
         page.get_by_role("button",name="Gerar código").click()
         page.get_by_text(code).wait_for(state="visible")
         assert [json.loads(body) for method,path,body in calls if method=="POST" and path=="/api/link"][-1]=={"id":"10000001","provider":provider}
@@ -218,8 +317,119 @@ def run(browser, screenshots, qr):
             page.set_viewport_size({"width":1440,"height":960})
             page.locator("#sheetBody .qr").wait_for(state="visible")
             decode(page.screenshot(),link)
+        other = next(value for value in PROVIDERS if value!=provider)
+        for pid,service in (("10000000",provider),("10000001",other)):
+            data["linkError"]={"id":pid,"provider":service,"error":"auth_denied"}
+            page.evaluate("refresh()")
+            assert page.locator(".countdown").is_visible()
+        data.update(linkError={"id":"10000001","provider":provider,"error":"auth_denied"}, message="scan")
+        data["profiles"][1]["pendingLink"]=None
+        if provider=="google":
+            data["profiles"][1]["linkError"]=data["linkError"]
+            data["linkError"]={"id":"10000000","provider":other,"error":"net_clock"}
+        page.evaluate("refresh()")
+        assert page.locator("#sheetError").inner_text()==page.evaluate("notice('auth_denied')")
+        assert not page.locator("#sheet .qr, #sheet .code, #sheet .countdown").count()
+        assert page.evaluate("linkFor===null")
+        data.update(message="",linkError=None)
+        data["profiles"][1]["linkError"]=None
+        page.evaluate("refresh()")
+        assert page.locator("#sheetError").is_visible()
+        page.get_by_role("button",name="Gerar código").click()
+        page.get_by_text(code).wait_for(state="visible")
+        page.wait_for_function("() => !pending")
+        attempt = data["profiles"][1]["pendingLink"]
+        count = sum(path=="/api/cancelLink" for _,path,_ in calls)
+        title = "Cancelar vínculo pendente"
+        cancel = page.locator("#sheet").get_by_role("button",name=title)
+        assert cancel.is_visible()
+        if provider=="google":
+            cancel.click()
+        else:
+            page.locator("#closeBtn").click()
+            page.evaluate("refresh()")
+            assert data["profiles"][1]["pendingLink"]==attempt
+            assert sum(path=="/api/cancelLink" for _,path,_ in calls)==count
+            page.set_viewport_size({"width":320,"height":660})
+            for language,label in (("es","Cancelar vinculación pendiente"),("en","Cancel pending link"),("pt-BR",title)):
+                page.locator("#language").select_option(language)
+                assert page.locator("#actionText").inner_text()==label
+                verify_layout(page)
+            page.locator("#settingsBtn").click()
+            assert cancel.is_visible()
+            page.locator("#closeBtn").click()
+            page.locator("#action").click()
+        page.wait_for_function("() => !pending && !current().pendingLink && !sheet.open")
+        canceled = [json.loads(body) for _,path,body in calls if path=="/api/cancelLink"]
+        assert len(canceled)==count+1 and canceled[-1]=={"id":"10000001",**attempt}
+        assert not any(path=="/api/unlink" for _,path,_ in calls)
+        assert data["profiles"][0]["linked"] and data["profiles"][2]["linked"]
+        print("PASS:",provider,"QR decoded" if qr else "link checked","and profile-specific authorization failures and cancellation")
+    for profile in data["profiles"]:
+        profile.update(linked=False,enabled=False)
+    data.update(cloudReady=False,googleReady=False)
+    page.evaluate("refresh()")
+    page.set_viewport_size({"width":320,"height":660})
+    for provider,client in CLIENT_IDS.items():
+        page.locator("#"+provider).click()
+        page.locator("#action").click()
+        verify_layout(page)
+        assert page.locator("#clientId").get_attribute("type")=="password"
+        google = provider=="google"
+        assert bool(page.locator("#clientSecret").count())==google
+        if google:
+            assert page.locator("#clientSecret").get_attribute("type")=="password"
+            invalid=[("AIza"+"a"*35,"","google_api_key"),(client,"AIza"+"a"*35,"google_api_key"),
+                     ("a"*256+client,"","google_client"),(client,"","google_secret"),(client,"x"*257,"google_secret")]
+        else:
+            invalid=[(client+"x","","ms_client")]
+        prior=sum(path=="/api/client" for _,path,_ in calls)
+        for value,secret,err in invalid:
+            page.locator("#clientId").fill(value)
+            if google:
+                page.locator("#clientSecret").fill(secret)
+            page.locator("#sheetBody .primary").click()
+            assert page.locator("#sheetError").inner_text()==page.evaluate("code=>notice(code)",err)
+            assert sum(path=="/api/client" for _,path,_ in calls)==prior
+            assert page.evaluate("sheet.scrollWidth <= sheet.clientWidth+1")
+        for client_error in ("storage_write",None):
+            page.locator("#clientId").fill(" "+client+" ")
+            if google:
+                page.locator("#clientSecret").fill(" "+TEST_SECRET+" ")
+            page.locator("#sheetBody .primary").click()
+            if client_error:
+                page.wait_for_function("() => $('sheetError').textContent===notice('storage_write')")
+                if google:
+                    assert not page.locator("#clientSecret").input_value()
+        page.locator("#sheet").wait_for(state="hidden")
+        page.wait_for_function("provider=>ready(provider) && !pending",arg=provider)
+        page.locator("#action").click()
+        link_error="auth_client" if google else "auth_public"
+        page.get_by_role("button",name="Gerar código").click()
+        page.wait_for_function("code => $('sheetError').textContent===notice(code)",arg=link_error)
+        link_error=None
+        page.locator("#sheetBody button.link").click()
+        assert page.locator("#clientId").input_value()==""
+        assert TEST_SECRET not in page.locator("body").inner_text()
+        assert TEST_SECRET not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
         page.locator("#closeBtn").click()
-        print("PASS:",provider,"QR decoded" if qr else "link checked","and selected profile ID")
+        print("PASS:",provider,"credential validation without truncation, storage error, save and edit")
+    page.locator("#action").click()
+    page.get_by_role("button",name="Gerar código").click()
+    page.get_by_text(PROVIDERS[provider][1]).wait_for(state="visible")
+    page.wait_for_function("() => !pending")
+    generation+=1
+    data["profiles"][1]["pendingLink"]={"provider":provider,"generation":generation}
+    cancel.click()
+    page.wait_for_function("g=>!pending && !sheet.open && current().pendingLink?.generation===g",arg=generation)
+    assert data["profiles"][1]["pendingLink"]["generation"]==generation
+    page.locator("#settingsBtn").click()
+    cancel.click()
+    page.wait_for_function("() => !pending && !current().pendingLink && !sheet.open")
+    page.locator("#action").click()
+    assert page.locator("#sheetBody button.link").is_visible()
+    page.locator("#closeBtn").click()
+    print("PASS: stale QR cannot cancel a newer attempt and settings cancellation unlocks editing")
     page.locator("#settingsBtn").click()
     page.get_by_role("button",name="Sair deste aparelho").click()
     page.locator("#signIn").wait_for(state="visible")
@@ -308,6 +518,8 @@ def run(browser, screenshots, qr):
     page.locator("#dashboard").wait_for(state="visible")
     assert not faults,faults
     print("PASS: no LAN, invalid origins, retry, local setup and dashboard reload")
+    verify_connection_test(page,data,calls)
+    assert not faults,faults
     page.close()
 
 

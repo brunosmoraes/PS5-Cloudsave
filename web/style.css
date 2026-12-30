@@ -219,7 +219,8 @@ dialog[open]{animation:appear .2s var(--ease)}
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{transition:none!important;animation:none!important}
 }
-#clientId{min-width:0;width:100%;height:54px;padding:10px 12px;background:#080f1d;border:1px solid #7a94c08a;border-radius:14px;color:var(--txt);font:1rem Consolas,monospace}
+#clientId::placeholder{font-size:.86rem}
+#sheetError{overflow-wrap:anywhere;line-height:1.45;scroll-margin-bottom:16px}
 #sheetBody>*{min-width:0}
 #sheetBody a.link{display:flex;align-items:center}
 .topTools,.locale,#services,.backupActions{display:flex;align-items:center}
@@ -238,6 +239,11 @@ select{font:inherit;color:inherit;background:#101b2e}
 #sheetBody input:not([type=checkbox]),#sheetBody select{min-width:0;width:100%;height:50px;padding:10px 12px;background:#080f1d;border:1px solid #7a94c08a;border-radius:14px;color:var(--txt);font-size:1rem}
 #sheetBody .field{display:grid;gap:8px;font-size:.95rem;color:var(--muted)}
 #sheetBody .field select{text-overflow:ellipsis}
+#sheetBody .clientHint{padding:10px 14px;border-left:3px solid var(--blue);border-radius:0 10px 10px 0;background:#83b9ff10;font-size:.91rem}
+.cloudResults{display:grid;gap:12px}
+.cloudTarget{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:.94rem;overflow-wrap:anywhere}
+.cloudTarget small{display:block;color:var(--muted);font-size:.81rem}
+.cloudTarget span{font-size:.85rem}
 #sheetBody .privacy{font-size:.9rem!important;color:#ffd18f}
 #sheetBody .link{overflow-wrap:anywhere}
 @media(max-width:960px){

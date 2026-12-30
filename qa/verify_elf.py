@@ -61,7 +61,7 @@ assert icon.startswith(b"\x89PNG\r\n\x1a\n") and unpack_from(">IIBB",icon,16)==(
 for marker in (param,icon,b"sceAppInstUtilAppInstallTitleDir",b"sceAppInstUtilInitialize"):
     assert marker in media_data and marker in rescan_data and marker not in data, "Media installer assets or APIs in wrong build"
 assert b"CloudSave %s  %.4s %.4s %.4s" in data and b"http://127.0.0.1:7079/tv" in data
-assert b"CloudSave 5 - Iniciando / Starting" in data and b"CloudSave Media - Iniciando / Starting" in media_data
+assert b"CloudSave 6 - Iniciando / Starting" in data and b"CloudSave Media - Iniciando / Starting" in media_data
 for app in (data,media_data):
     assert b"sceAppInstUtilAppInstallAll" not in app and b"sceAppInstUtilAppUnInstall" not in app
 for marker in (b"savedata_prospero",b"listen\x00", b"graph.microsoft.com", b"oauth2.googleapis.com"):
@@ -70,7 +70,7 @@ print(media.name,len(media_data),sha256(media_data).hexdigest())
 probe=binary.with_name("CloudSaveCheck.elf")
 check=probe.read_bytes()
 verify_headers(check)
-for marker in (b"CloudSave Check 5 OK",b"sceKernelSendNotificationRequest"):
+for marker in (b"CloudSave Check 6 OK",b"sceKernelSendNotificationRequest"):
     assert marker in check, f"Missing startup check: {marker!r}"
 for marker in (b"/data/CloudSave", b"/user/home\x00", b"savedata_prospero", b"listen\x00", b"graph.microsoft.com", b"oauth2.googleapis.com"):
     assert marker not in check, f"Unexpected component in startup check: {marker!r}"
@@ -87,8 +87,9 @@ status_compare = b"\x48\xb9/api/sta\x48\xbai/statusH3\x08H3P\x03"
 assert b"/api/status" in data or status_compare in data, "Check compiled status route"
 # The two overlapping four-byte comparisons cover the seven bytes of /health.
 assert b"/health" in data or b"/hea\xbfalth" in data, "Check compiled health route"
-for marker in (b"libSceNet.sprx",b"kern.rng_pseudo", b"0.2.0-beta.5",b"/data/CloudSave",
+for marker in (b"libSceNet.sprx",b"kern.rng_pseudo", b"0.2.0-beta.6",b"/data/CloudSave",
                b"Content-Security-Policy:",b"X-CloudSave",
+               b"net_google_zero", b"net_ms_zero", b"auth_public", b"cloudCheck", b"pendingLink",
                b"login.microsoftonline.com",b"graph.microsoft.com",
                b"oauth2.googleapis.com", b"www.googleapis.com",
                b"sceSystemServiceGetAppIdOfRunningBigApp", b"sceSystemServiceGetAppTitleId",
